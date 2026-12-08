@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+# LaTeX build output (keep main.tex, references.bib, main.pdf)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+
+# Local notes for Claude (not published)
+CLAUDE.md
+HANDOFF.md

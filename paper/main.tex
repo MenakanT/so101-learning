@@ -1,0 +1,336 @@
+% =====================================================================
+%  IK on the SO-101 — paper SKELETON
+%
+%  This file is scaffolding only. Everything you see in a blue
+%  "Prompt" box is a question for YOU to answer in your own words.
+%  Nothing here is meant to survive into the final paper.
+%
+%  - Hide all prompts when you're done:  \showpromptsfalse  (line ~40)
+%  - [Step N] tags point to the CLAUDE.md roadmap step that produces
+%    the data for that section.
+%  - Figures load from ../results/stepNN/... If a file doesn't exist
+%    yet, a grey placeholder box is drawn instead, so this always
+%    compiles.
+%
+%  Build:  latexmk -pdf main.tex     (or upload paper/ + results/ to Overleaf)
+% =====================================================================
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% ---------------------------------------------------------------------
+%  Prompt boxes (turn off for the final version)
+% ---------------------------------------------------------------------
+\newif\ifshowprompts
+\showpromptstrue          % <- change to \showpromptsfalse to hide all prompts
+
+\newtcolorbox{promptbox}[1][]{%
+  colback=blue!4, colframe=blue!50!black, boxrule=0.4pt, arc=1pt,
+  left=4pt, right=4pt, top=2pt, bottom=2pt, fontupper=\small,
+  title={\small Prompt #1}, fonttitle=\bfseries\small,
+  breakable}
+
+\newcommand{\prompt}[2][]{\ifshowprompts\begin{promptbox}[#1]#2\end{promptbox}\fi}
+
+% Red inline marker for numbers you still have to fill in
+\DeclareRobustCommand{\fillin}[1][?]{\textcolor{red}{\textbf{[#1]}}}
+
+% Figure that shows a placeholder if the file isn't there yet.
+%   \resultfig{path}{caption}{label}
+\newcommand{\resultfig}[3]{%
+  \begin{figure}[htbp]\centering
+  \IfFileExists{#1}%
+    {\includegraphics[width=\linewidth]{#1}}%
+    {\fbox{\parbox[c][3.5cm][c]{0.92\linewidth}{\centering\small\color{gray}
+       Figure not generated yet:\\\texttt{\detokenize{#1}}}}}%
+  \caption{#2}\label{#3}
+  \end{figure}}
+
+\newcommand{\R}{\mathbb{R}}
+
+% =====================================================================
+\title{\fillin[Your title]}
+\author{\fillin[Your name] \\ \small Mechatronics Engineering, McMaster University}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+\prompt[(write this LAST)]{%
+In 4--6 sentences: What problem? What arm? What method did you implement?
+What did you measure? What was the headline number (e.g.\ mean end-effector
+error on hardware) and the main source of that error? One sentence on why
+it matters for low-cost robot learning.}
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\prompt{%
+\begin{itemize}
+  \item Why do low-cost arms (like the SO-101 \cite{cadene2024lerobot}) matter? Who uses them?
+  \item Why is IK still relevant when people train end-to-end policies (e.g.\ ACT \cite{zhao2023act})?
+  \item What is your research question? Write it as one sentence. \\
+        (Suggestion from planning: \emph{How accurate is DLS IK on a low-cost
+        5-DOF arm, and where does the error come from?} --- rephrase it as your own.)
+  \item List your contributions as 3--4 bullet points. Only claim what you actually measured.
+\end{itemize}}
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\prompt{%
+Short (2--3 paragraphs). Read, then summarise in your own words:
+\begin{itemize}
+  \item Jacobian-based IK: pseudo-inverse, transpose, damped least squares
+        \cite{buss2004ik,wampler1986dls,nakamura1986dls}.
+  \item Manipulability and singularities \cite{yoshikawa1985manip}.
+  \item Low-cost arms / LeRobot \cite{cadene2024lerobot}; learned policies \cite{zhao2023act}.
+\end{itemize}
+How is your work different? (Hint: real-hardware error budget on a specific cheap arm.)}
+
+% =====================================================================
+\section{Hardware and Software Setup}
+\label{sec:setup}
+
+\subsection{The SO-101 Arm}
+\prompt[{[Step 1]}]{%
+Describe the arm: DOF, motors (STS3215), gear ratios, supply voltage you used and why,
+encoder resolution. Note the arm has \textbf{5 DOF + gripper} --- you'll need this later.}
+
+\begin{table}[htbp]\centering\small
+\caption{Hardware parameters. \fillin[your caption]}
+\label{tab:hardware}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Parameter & Value \\
+\midrule
+Degrees of freedom        & \fillin \\
+Actuator                  & \fillin \\
+Gear ratio (follower)     & \fillin \\
+Encoder resolution        & \fillin\ ticks/rev (\fillin\ \si{\degree}/tick) \\
+Supply voltage            & \fillin\ \si{\volt} \\
+Control loop rate (achieved) & \fillin\ \si{\hertz} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Software and Data Logging}
+\prompt[{[Step 1]}]{%
+How do you talk to the motors? How do you convert ticks to angles (write the
+equation yourself)? Commanded vs.\ achieved loop rate and jitter from your Step~1 log.
+What safety measures (torque limit, speed cap, Ctrl+C) did you use?}
+
+% =====================================================================
+\section{Joint-Level Characterisation}
+\label{sec:joint}
+
+\prompt{%
+This section establishes the error floor \emph{before} any kinematics. Every later
+error number should be compared against what you find here.}
+
+\subsection{Resolution}
+\prompt[{[Step 1]}]{%
+Derive: if one joint changes by one encoder tick, how far does the end effector move
+at full reach? ($\Delta x \approx L\,\Delta\theta$.) Which joint matters most and why?}
+
+\subsection{Repeatability and Backlash}
+\prompt[{[Step 2]}]{%
+Method: same target commanded $N$ times; approach from both directions.
+Result: spread per joint, backlash per joint. Which joint is worst? Why might it be
+(gear ratio, gravity load, voltage)?}
+
+\subsection{Tracking Error}
+\prompt[{[Step 3]}]{%
+Plot $q_\text{target}$ vs.\ $q_\text{actual}$ for a step and a slow ramp. Report steady-state
+error, rise time, overshoot. Does error depend on pose (gravity)? On supply voltage?}
+
+\resultfig{../results/step03/tracking_error.png}
+  {\fillin[Your caption: which joint, what input, what the shaded/dashed lines mean.]}
+  {fig:tracking}
+
+\begin{table}[htbp]\centering\small
+\caption{Joint-level error summary. \fillin[your caption]}
+\label{tab:joint_error}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Joint & Repeat.\ (\si{\degree}) & Backlash (\si{\degree}) & SS error (\si{\degree}) \\
+\midrule
+shoulder\_pan  & \fillin & \fillin & \fillin \\
+shoulder\_lift & \fillin & \fillin & \fillin \\
+elbow\_flex    & \fillin & \fillin & \fillin \\
+wrist\_flex    & \fillin & \fillin & \fillin \\
+wrist\_roll    & \fillin & \fillin & \fillin \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Kinematic Model}
+\label{sec:kinematics}
+
+\subsection{Coordinate Frames}
+\prompt[{[Step 4]}]{%
+Define your base frame and each joint frame from the URDF. Draw (by hand or TikZ) a
+kinematic diagram. Explain what a homogeneous transform $T\in SE(3)$ is in one or two
+sentences and write the general form.}
+
+\resultfig{../results/step04/frames_diagram.png}
+  {\fillin[Your caption: kinematic diagram with frames.]}
+  {fig:frames}
+
+\begin{table}[htbp]\centering\small
+\caption{Link parameters: URDF vs.\ measured. \fillin[your caption]}
+\label{tab:links}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Link & URDF (\si{\milli\metre}) & Measured (\si{\milli\metre}) & Diff.\ (\si{\milli\metre}) \\
+\midrule
+\fillin & \fillin & \fillin & \fillin \\
+\fillin & \fillin & \fillin & \fillin \\
+\fillin & \fillin & \fillin & \fillin \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Forward Kinematics}
+\prompt[{[Step 5]}]{%
+Write the FK chain yourself: $T_{0e}(\bm q) = \;?$  Then the position $\bm p(\bm q)$.
+How did you verify it (zero pose, known poses, comparison with LeRobot/URDF tools)?}
+
+\subsection{FK Validation on Hardware}
+\prompt[{[Step 5, ideally Step 8 for ground truth]}]{%
+Method: $N$ poses, how you measured the real tip position (ruler? camera + ArUco
+\cite{garrido2014aruco}?), uncertainty of that measurement.
+Result: mean / max / RMS position error. Is the error systematic (always same direction
+$\Rightarrow$ model/calibration) or random ($\Rightarrow$ backlash/noise)?}
+
+\resultfig{../results/step05/fk_error.png}
+  {\fillin[Your caption: predicted vs.\ measured tip positions.]}
+  {fig:fk_error}
+
+% =====================================================================
+\section{Differential Kinematics}
+\label{sec:jacobian}
+
+\subsection{The Jacobian}
+\prompt[{[Step 6]}]{%
+Define $J(\bm q)$ and what $\dot{\bm p} = J\dot{\bm q}$ means physically. Derive the
+position Jacobian for your arm (what are its dimensions?). How did you check your
+analytic $J$ against a finite-difference $J$? Report the max discrepancy.}
+
+\subsection{Task Definition for a 5-DOF Arm}
+\prompt[{[Step 6]} --- important]{%
+A full 6-D pose has 6 constraints but you have 5 joints. Which task did you choose:
+position only (3-D)? Position + approach direction (5-D)? Justify it. If redundant,
+what happens to the extra DOF?}
+
+\subsection{Singularities and Manipulability}
+\prompt[{[Step 6]}]{%
+Define manipulability $w(\bm q)$ \cite{yoshikawa1985manip} and condition number.
+Where are the SO-101's singular configurations, and what's happening physically there?
+Describe your heat map: what slice of the workspace, what does it show?}
+
+\resultfig{../results/step06/manipulability_map.png}
+  {\fillin[Your caption: manipulability over workspace slice.]}
+  {fig:manip}
+
+% =====================================================================
+\section{Inverse Kinematics via Damped Least Squares}
+\label{sec:ik}
+
+\subsection{Method}
+\prompt[{[Step 7]}]{%
+Derive DLS from the minimisation problem it solves (what cost function?).
+Write the update law, define every symbol, explain the role of $\lambda$ \cite{wampler1986dls,buss2004ik}.
+How do you handle joint limits, step size, and the stopping criterion?
+Give pseudocode as an algorithm or a numbered list.}
+
+\subsection{Simulation Results}
+\prompt[{[Step 7]}]{%
+On random reachable targets (how many? how sampled?): success rate, iterations to
+converge, final error. Compare DLS vs.\ plain pseudo-inverse, especially near singularities.}
+
+\resultfig{../results/step07/lambda_sweep.png}
+  {\fillin[Your caption: final error and peak joint speed vs.\ $\lambda$.]}
+  {fig:lambda}
+
+\resultfig{../results/step07/pinv_vs_dls.png}
+  {\fillin[Your caption: joint velocities approaching a singularity.]}
+  {fig:pinv_vs_dls}
+
+% =====================================================================
+\section{Hardware Experiments and Error Budget}
+\label{sec:experiments}
+
+\prompt[{[Steps 7 + 8]} --- the core result]{%
+Protocol: targets, how many trials, speed, payload, how ground truth was measured.
+Then decompose the total end-effector error into contributions you measured earlier:
+resolution (\cref{sec:joint}), servo tracking (\cref{tab:joint_error}),
+backlash, model error (\cref{tab:links}, \cref{fig:fk_error}), and IK residual
+(\cref{sec:ik}). Do they add up to the total? If not, what's missing?}
+
+\begin{table}[htbp]\centering\small
+\caption{End-effector error budget on hardware. \fillin[your caption]}
+\label{tab:budget}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Source & Error (\si{\milli\metre}) & Measured in \\
+\midrule
+Encoder resolution    & \fillin & \cref{sec:joint} \\
+Servo tracking        & \fillin & \cref{tab:joint_error} \\
+Backlash              & \fillin & \cref{tab:joint_error} \\
+Kinematic model       & \fillin & \cref{fig:fk_error} \\
+IK residual           & \fillin & \cref{sec:ik} \\
+\midrule
+\textbf{Total (measured)} & \fillin & \cref{sec:experiments} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\resultfig{../results/step07/hardware_ik_error.png}
+  {\fillin[Your caption: commanded vs.\ achieved tip position on hardware.]}
+  {fig:hw_ik}
+
+% =====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\prompt{%
+\begin{itemize}
+  \item What dominated the error? Was it what you expected at the start?
+  \item What would you change cheaply (7.4\,V supply, calibration, link lengths,
+        gravity compensation)? Predict the improvement from your own numbers.
+  \item Limitations of your study (sample size, measurement method, one arm).
+  \item What does this mean for someone collecting teleop data / training ACT on this arm?
+\end{itemize}}
+
+% =====================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+\prompt{%
+3--5 sentences restating the answer to your research question with your headline numbers.
+Future work: e.g.\ compare IK-scripted reaching with a learned ACT policy
+\cite{zhao2023act} (Steps 9--11), gravity compensation, closed-loop visual servoing.}
+
+% =====================================================================
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

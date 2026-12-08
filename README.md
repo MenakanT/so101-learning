@@ -59,7 +59,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 
 ## Roadmap
 
-- [ ] 1. Read joint states
+- [x] 1. Read joint states
 - [ ] 2. Command individual joints safely (torque limits, speed cap, Ctrl+C disables torque)
 - [ ] 3. Log target vs actual joint angles, plot tracking error
 - [ ] 4. Coordinate frames from the URDF

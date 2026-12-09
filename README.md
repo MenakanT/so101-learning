@@ -50,6 +50,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | Path | What it is |
 |---|---|
 | `step1_read_joints.py` | Step 1: reads raw encoder ticks with torque off, converts them to joint angles by hand, logs to CSV |
+| `step2_move_joint.py` | Step 2: moves one follower joint out and back with a torque limit, speed-capped ramp, joint-limit clipping and stall/saturation aborts; `--hold-others` holds the rest of the arm still |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
 | `scripts/fix_leader_wrist_ids.py` | One-off fix that swapped the leader's wrist motor IDs (see below) |
 | `setup/99-so101.rules` | udev rule for the fixed port names |
@@ -60,7 +61,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 ## Roadmap
 
 - [x] 1. Read joint states
-- [ ] 2. Command individual joints safely (torque limits, speed cap, Ctrl+C disables torque)
+- [x] 2. Command individual joints safely (torque limits, speed cap, Ctrl+C disables torque)
 - [ ] 3. Log target vs actual joint angles, plot tracking error
 - [ ] 4. Coordinate frames from the URDF
 - [ ] 5. Forward kinematics → end-effector XYZ

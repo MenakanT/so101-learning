@@ -1,0 +1,37 @@
+{
+  "model": "q_urdf_deg = sign * (q_ours_deg - offset_deg)",
+  "q_ours": "deg from middle of calibrated range (junior.json)",
+  "date": "2026-12-14",
+  "joints": {
+    "shoulder_pan": {
+      "sign": 1,
+      "offset_deg": -1.59,
+      "note": ""
+    },
+    "shoulder_lift": {
+      "sign": 1,
+      "offset_deg": -5.23,
+      "note": ""
+    },
+    "elbow_flex": {
+      "sign": 1,
+      "offset_deg": 13.79,
+      "note": ""
+    },
+    "wrist_flex": {
+      "sign": 1,
+      "offset_deg": 4.57,
+      "note": ""
+    },
+    "wrist_roll": {
+      "sign": 1,
+      "offset_deg": -1.98,
+      "note": "offset not trusted (zero not visible)"
+    },
+    "gripper": {
+      "sign": 1,
+      "offset_deg": -61.36,
+      "note": ""
+    }
+  }
+}

@@ -50,7 +50,16 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | Path | What it is |
 |---|---|
 | `step1_read_joints.py` | Step 1: reads raw encoder ticks with torque off, converts them to joint angles by hand, logs to CSV |
-| `step2_move_joint.py` | Step 2: moves one follower joint out and back with a torque limit, speed-capped ramp, joint-limit clipping and stall/saturation aborts; `--hold-others` holds the rest of the arm still |
+| `step2_move_joint.py` | Step 2: moves one follower joint out and back with a torque limit, speed-capped ramp, joint-limit clipping and stall/saturation aborts; `--hold-others` holds the rest of the arm still. Step 3 added `--feedforward` (lag cancelling) and `--profile minjerk` |
+| `step3_plot.py` | Step 3: plots commanded vs measured angle, tracking error and load for any log, with lag, sag, overshoot and peak-error stats |
+| `step3_speed_fit.py` | Step 3: fits ramp lag against speed (least squares) to identify the servo's time constant |
+| `results/step03/` | Step 3 plots |
+| `urdf/so101_new_calib.urdf` | SO-101 URDF from TheRobotStudio's SO-ARM100 repo (joint/link definitions) |
+| `step4a_read_urdf.py` | Step 4: parses the URDF with the standard-library XML parser and prints the joint chain |
+| `step4b_frames.py` | Step 4: builds every joint frame with numpy 4x4 transforms (rpy, Rodrigues) and plots the arm |
+| `step4c_joint_map.py` | Step 4: read-only, hand-guided test that finds the sign and offset between our joint angles and the URDF's |
+| `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint |
+| `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
 | `scripts/fix_leader_wrist_ids.py` | One-off fix that swapped the leader's wrist motor IDs (see below) |
 | `setup/99-so101.rules` | udev rule for the fixed port names |
@@ -62,8 +71,8 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 
 - [x] 1. Read joint states
 - [x] 2. Command individual joints safely (torque limits, speed cap, Ctrl+C disables torque)
-- [ ] 3. Log target vs actual joint angles, plot tracking error
-- [ ] 4. Coordinate frames from the URDF
+- [x] 3. Log target vs actual joint angles, plot tracking error
+- [x] 4. Coordinate frames from the URDF
 - [ ] 5. Forward kinematics → end-effector XYZ
 - [ ] 6. Jacobian
 - [ ] 7. Inverse kinematics (damped least squares)

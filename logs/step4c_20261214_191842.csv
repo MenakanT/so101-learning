@@ -1,0 +1,8 @@
+capture,shoulder_pan,shoulder_lift,elbow_flex,wrist_flex,wrist_roll,gripper
+zero_pose,-1.586,-5.234,13.791,4.571,-1.978,-61.363
+plus_shoulder_pan,19.564,11.912,-0.044,4.571,-1.890,-61.363
+plus_shoulder_lift,-1.934,19.634,-2.421,-1.143,-1.978,-61.363
+plus_elbow_flex,-0.967,1.311,21.190,10.462,-1.890,-61.363
+plus_wrist_flex,-6.681,0.659,6.198,20.044,7.077,-63.736
+plus_wrist_roll,-5.275,0.513,6.286,5.890,19.648,-63.736
+plus_gripper,-1.883,-5.407,16.571,1.846,2.418,18.286

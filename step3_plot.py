@@ -53,6 +53,7 @@ def analyse(d):
         ramp = in_ph & moving
         hold = in_ph & ~moving
         if ramp.any():
+            hold &= t > t[ramp][-1]           # only AFTER the move (min-jerk starts with ~0 steps)
             t_start = t[ramp][0]
             steady = ramp & (t >= t_start + SKIP_S)
             if steady.sum() < 5:          # short ramp (5 deg moves): keep everything
@@ -66,6 +67,12 @@ def analyse(d):
                 ramp_load=np.abs(d["load_pct"][steady]).mean(),
                 hold_err=d["err_deg"][hold][-1] if hold.any() else np.nan,
                 hold_load=d["load_pct"][hold][-1] if hold.any() else np.nan,
+                # shape metrics (what min-jerk should improve; lag alone can't show them)
+                v_peak=np.abs(dcmd[ramp]).max() / dt,
+                peak_err=np.abs(d["err_deg"][ramp]).max(),
+                overshoot=max(0.0, ((d["q_meas_deg"][hold] - d["q_cmd_deg"][hold]) * direction).max())
+                if hold.any() else np.nan,
+                peak_load=np.abs(d["load_pct"][in_ph]).max(),
             )
     if "out" in res and "back" in res:
         a, b = res["out"]["ramp_load"], res["back"]["ramp_load"]
@@ -96,6 +103,9 @@ def plot(path, d, joint, res):
     # 1) commanded vs measured
     ax[0].plot(t, d["q_goal_deg"], "k:", lw=1, label="goal (phase target)")
     ax[0].plot(t, d["q_cmd_deg"], lw=1.8, label="q_cmd (ramped command)")
+    if "q_sent_deg" in d and np.abs(d["q_sent_deg"] - d["q_cmd_deg"]).max() > 1e-3:
+        ax[0].plot(t, d["q_sent_deg"], lw=1, ls="--", color="tab:green",
+                   label="q_sent (command + feedforward lead)")
     ax[0].plot(t, d["q_meas_deg"], lw=1.8, label="q_meas (encoder)")
     ax[0].set_ylabel(f"{joint} [deg]")
     ax[0].legend(loc="best", fontsize=8)
@@ -125,7 +135,8 @@ def plot(path, d, joint, res):
         if ph in res:
             r = res[ph]
             lines.append(f"{ph:4}: v={r['v']:.1f} deg/s  lag={r['ramp_err']:+.2f} deg  K={r['K']:.1f} 1/s  "
-                         f"|load|={r['ramp_load']:.1f}%  hold err={r['hold_err']:+.2f} deg")
+                         f"|load|={r['ramp_load']:.1f}%  hold err={r['hold_err']:+.2f} deg  "
+                         f"peak|e|={r['peak_err']:.2f}  overshoot={r['overshoot']:.2f}")
     if "friction" in res:
         lines.append(f"friction ~{res['friction']:.1f}%   gravity ~{res['gravity']:.1f}% "
                      f"(harder direction: {res['harder']})")
@@ -146,6 +157,7 @@ def main():
         matplotlib.use("Agg")  # no window needed, just files
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    shapes = []
     print(f"{'log':48} {'v':>5} {'lag out':>8} {'lag back':>8} {'K':>5} {'sag':>5} "
           f"{'hold out':>8} {'hold back':>9} {'fric%':>6} {'grav%':>6}")
     for p in args.logs:
@@ -162,6 +174,15 @@ def main():
               f"{b.get('lag', np.nan):8.2f} {res.get('K_split', np.nan):5.1f} {res.get('lag_sag', np.nan):5.2f} "
               f"{o.get('hold_err', np.nan):8.2f} {b.get('hold_err', np.nan):9.2f} "
               f"{res.get('friction', np.nan):6.1f} {res.get('gravity', np.nan):6.1f}")
+        shapes.append((Path(p).stem, o, b))
+
+    # second table: the shape of the motion (spikes, overshoot), per direction
+    print(f"\n{'log':48} {'v_peak':>6} {'peak|e| out':>11} {'back':>5} {'overshoot out':>13} {'back':>5} "
+          f"{'peak load out':>13} {'back':>5}")
+    for name, o, b in shapes:
+        print(f"{name:48} {o.get('v_peak', np.nan):6.1f} {o.get('peak_err', np.nan):11.2f} "
+              f"{b.get('peak_err', np.nan):5.2f} {o.get('overshoot', np.nan):13.2f} {b.get('overshoot', np.nan):5.2f} "
+              f"{o.get('peak_load', np.nan):12.1f}% {b.get('peak_load', np.nan):4.1f}%")
     print(f"\nPNGs in {OUT_DIR}")
     if args.show:
         plt.show()

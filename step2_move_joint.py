@@ -22,6 +22,8 @@ Usage (conda activate lerobot first):
   python step2_move_joint.py --joint wrist_roll --delta 15 --dry-run   # nothing moves
   python step2_move_joint.py --joint wrist_roll --delta 15
   python step2_move_joint.py --joint shoulder_lift --delta 5 --hold-others --dry-run
+  python step2_move_joint.py --joint wrist_roll --delta 20 --speed 30 --feedforward   # step 3c
+  python step2_move_joint.py --joint wrist_roll --delta 20 --speed 30 --feedforward --profile minjerk  # 3d
 """
 import argparse, csv, time
 from datetime import datetime
@@ -66,6 +68,12 @@ def main():
     ap.add_argument("--hold", type=float, default=1.0, help="s to hold at each end")
     ap.add_argument("--hz", type=float, default=50.0)
     ap.add_argument("--hold-others", action="store_true", help="torque all joints; others hold still")
+    ap.add_argument("--profile", choices=["ramp", "minjerk"], default="ramp",
+                    help="ramp: constant speed; minjerk: s = 10t^3 - 15t^4 + 6t^5, peak speed = --speed")
+    ap.add_argument("--feedforward", action="store_true",
+                    help="send q_cmd + gain*tau*v (lead the command to cancel the servo lag, step 3c)")
+    ap.add_argument("--ff-tau", type=float, default=0.112, help="servo time constant 1/K in s (step 3b fit)")
+    ap.add_argument("--ff-gain", type=float, default=1.0, help="scale on the lead, 0..1.5")
     ap.add_argument("--dry-run", action="store_true", help="read + plan only, torque stays off")
     args = ap.parse_args()
 
@@ -75,6 +83,8 @@ def main():
         raise SystemExit(f"speed must be in (0, {MAX_SPEED_DEG_S}] deg/s")
     if not 0 < args.torque <= MAX_TORQUE_PCT:
         raise SystemExit(f"torque must be in (0, {MAX_TORQUE_PCT}] %")
+    if not (0 < args.ff_tau <= 0.3 and 0 <= args.ff_gain <= 1.5):
+        raise SystemExit("--ff-tau must be in (0, 0.3] s and --ff-gain in [0, 1.5]")
     if args.joint in NEEDS_HOLD and not args.hold_others:
         raise SystemExit(f"{args.joint} needs --hold-others (limp neighbours would flop).")
 
@@ -101,8 +111,20 @@ def main():
     sat_load = SAT_FRAC * args.torque                       # % load that counts as saturated
 
     mode = "hold" if args.hold_others else "solo"
+    if args.feedforward:
+        mode += "_ff"
+    if args.profile == "minjerk":
+        mode += "_mj"
+    v_ticks = step_max * args.hz                             # speed cap in ticks/s
+
+    def s_minjerk(tau):
+        """Minimum-jerk shape: 0 -> 1 with zero velocity and acceleration at both ends."""
+        return 10 * tau**3 - 15 * tau**4 + 6 * tau**5
+    ff = args.ff_gain * args.ff_tau if args.feedforward else 0.0   # lead time in s
     log_path = Path(__file__).parent / "logs" / f"step2_{J}_{mode}_{datetime.now():%Y%m%d_%H%M%S}.csv"
     torque_on = False
+    limits_written = False   # once True, finally restores Torque_Limit to its power-up value
+    power_up_limit = {}      # joint -> Max_Torque_Limit (EEPROM), which the servo loads into RAM at power-up
 
     bus.connect()
     try:
@@ -134,20 +156,51 @@ def main():
         if abs(q_target - (q0 + deg_to_ticks(args.delta))) > 0.5:
             print(f"NOTE: target clipped to {to_deg(J, q_target):.1f} deg")
 
-        move_time = abs(q_target - q0) / (step_max * args.hz)
+        if args.profile == "minjerk":
+            move_time = 1.875 * abs(q_target - q0) / v_ticks  # peak speed of min-jerk = 1.875 * dq / T
+        else:
+            move_time = abs(q_target - q0) / v_ticks
         held = [j for j in torqued if j != J]
         print(f"\nPlan: {J} {to_deg(J, q0):.1f} -> {to_deg(J, q_target):.1f} deg -> back, "
               f"{args.speed} deg/s ({step_max:.2f} ticks/loop at {args.hz:.0f} Hz), "
-              f"~{move_time:.1f} s each way")
+              f"~{move_time:.1f} s each way ({args.profile}"
+              f"{', peak speed = cap' if args.profile == 'minjerk' else ''})")
         print(f"Torque ON for: {', '.join(torqued)}  (limit {args.torque:.0f} % each)")
         print(f"Holding still: {', '.join(held) if held else '(none, others limp)'}")
+        if args.feedforward:
+            print(f"Feedforward: send q_cmd + {args.ff_gain:.2f} x {args.ff_tau*1000:.0f} ms x v  "
+                  f"-> lead {ff * args.speed:.2f} deg "
+                  f"{'at peak speed (smooth rise/fall)' if args.profile == 'minjerk' else 'while ramping'}"
+                  ", 0 while holding")
         print(f"Max_Torque_Limit (EEPROM): {bus.read('Max_Torque_Limit', J, normalize=False)/10:.0f} %, "
               f"P gain: {bus.read('P_Coefficient', J, normalize=False)}")
+
+        # Servo-side settings that shape the motion (read-only). Raw register values:
+        #   Acceleration / Maximum_Acceleration: 0 = no internal accel limit (servo ramps speed if > 0)
+        #   Goal_Velocity: 0 = no internal speed limit
+        #   CW/CCW_Dead_Zone: ticks around the goal where the servo does nothing
+        regs = ["Acceleration", "Maximum_Acceleration", "Goal_Velocity", "CW_Dead_Zone", "CCW_Dead_Zone",
+                "P_Coefficient", "I_Coefficient", "D_Coefficient", "Torque_Limit"]
+        short = ["accel", "max_acc", "goal_vel", "cw_dz", "ccw_dz", "P", "I", "D", "torq_lim"]
+        print("\nServo registers (raw):")
+        print(f"{'joint':14}" + "".join(f"{s:>9}" for s in short))
+        for j in JOINTS:
+            vals = []
+            for r in regs:
+                try:
+                    vals.append(str(bus.read(r, j, normalize=False, num_retry=RETRIES)))
+                except Exception:
+                    vals.append("?")
+            print(f"{j:14}" + "".join(f"{v:>9}" for v in vals))
+        print()
         if args.dry_run:
             print("Dry run: nothing was moved.")
             return
 
         # ---- arm the joints: torque limit, goal = present, then torque on ----
+        for j in torqued:   # remember what to restore (not the current RAM value: an old run may have left 300)
+            power_up_limit[j] = bus.read("Max_Torque_Limit", j, normalize=False, num_retry=RETRIES)
+        limits_written = True
         raw = bus.sync_read("Present_Position", normalize=False)    # re-read just before enable
         goal = {j: float(raw[j]) for j in torqued}                   # held joints keep these
         if abs(goal[J] - q0) > deg_to_ticks(2):
@@ -175,8 +228,10 @@ def main():
             w.writerow(["t_s", "phase", "q_goal_deg", "q_cmd_deg", "q_meas_deg", "err_deg", "load_pct"]
                        + [f"{j}_ticks" for j in JOINTS]
                        + [f"{j}_err_deg" for j in JOINTS]
-                       + [f"{j}_load_pct" for j in JOINTS])
+                       + [f"{j}_load_pct" for j in JOINTS]
+                       + ["q_sent_deg"])
             q_cmd = q0
+            q_prev = q0
             t0 = time.perf_counter()
             next_tick = t0
             stall_since = {j: None for j in torqued}
@@ -184,15 +239,30 @@ def main():
             k = 0
             for name, phase_goal, hold in phases:
                 reached_at = None
+                p_start = q_cmd                                   # min-jerk: where this phase starts
+                T_mj = 1.875 * abs(phase_goal - p_start) / v_ticks  # duration so that peak speed = cap
+                p_t0 = time.perf_counter()
                 while True:
-                    # 1) rate limiter on the moving joint, from the LAST COMMAND
-                    if abs(phase_goal - q_cmd) <= step_max:
+                    # 1) trajectory for the moving joint
+                    if args.profile == "minjerk":
+                        tau = (time.perf_counter() - p_t0) / T_mj if T_mj > 0 else 1.0
+                        if tau >= 1.0:
+                            q_cmd = phase_goal  # exact end, so `q_cmd == phase_goal` is reliable
+                        else:
+                            q_cmd = p_start + (phase_goal - p_start) * s_minjerk(tau)
+                    # rate limiter, from the LAST COMMAND
+                    elif abs(phase_goal - q_cmd) <= step_max:
                         q_cmd = phase_goal    # snap exactly, so `q_cmd == phase_goal` is reliable
                     else:
                         q_cmd += step_max if phase_goal > q_cmd else -step_max
                     q_cmd = min(max(q_cmd, lo_eff), hi_eff)               # joint-limit clip
-                    goal[J] = q_cmd
-                    bus.sync_write("Goal_Position", {J: int(round(q_cmd))}, normalize=False)
+                    goal[J] = q_cmd                    # errors are still measured against q_cmd
+
+                    # 1b) feedforward: lead the command by tau*v so the lagging joint lands ON q_cmd
+                    v_cmd = (q_cmd - q_prev) / dt      # ticks/s: +-speed on a ramp, 0 while holding
+                    q_prev = q_cmd
+                    q_sent = min(max(q_cmd + ff * v_cmd, lo_eff), hi_eff)  # the lead is clipped too
+                    bus.sync_write("Goal_Position", {J: int(round(q_sent))}, normalize=False)
                     # (held joints keep the Goal_Position written before torque-on)
 
                     # 2) measure all joints
@@ -206,7 +276,8 @@ def main():
                                 f"{to_deg(J, raw[J]):.3f}", f"{errs[J]:.3f}", f"{lp[J]:.1f}"]
                                + [raw[j] for j in JOINTS]
                                + [f"{errs[j]:.3f}" for j in JOINTS]
-                               + [f"{lp[j]:.1f}" for j in JOINTS])
+                               + [f"{lp[j]:.1f}" for j in JOINTS]
+                               + [f"{to_deg(J, q_sent):.3f}"])
 
                     # 3) safety checks on every torqued joint
                     for j in torqued:
@@ -255,11 +326,25 @@ def main():
     except KeyboardInterrupt:
         print("\nCtrl+C: disabling torque.")
     finally:
+        torque_off_ok = True
         if torque_on:
             try:
                 bus.disable_torque(torqued, num_retry=3)
             except Exception as e:
+                torque_off_ok = False
                 print(f"!! could not disable torque cleanly: {e}  -> unplug follower power")
+        # Restore Torque_Limit (RAM) so teleop gets full torque without a power-cycle.
+        # Only with torque confirmed OFF: a raised limit can't move anything then.
+        if limits_written and torque_off_ok:
+            restored = []
+            for j, lim in power_up_limit.items():
+                try:
+                    bus.write("Torque_Limit", j, lim, normalize=False, num_retry=RETRIES)
+                    restored.append(f"{j}={lim/10:.0f}%")
+                except Exception as e:
+                    print(f"!! could not restore Torque_Limit on {j}: {e} (power-cycle before teleop)")
+            if restored:
+                print(f"Torque_Limit restored (torque off): {', '.join(restored)}")
         bus.disconnect(disable_torque=True)
 
 

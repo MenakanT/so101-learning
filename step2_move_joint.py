@@ -29,16 +29,15 @@ import argparse, csv, time
 from datetime import datetime
 from pathlib import Path
 
-import draccus
-from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
+from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
+
+from so101_common import find_port, load_calibration
 
 TICKS_PER_REV = 4096
 DEG_PER_TICK = 360.0 / (TICKS_PER_REV - 1)  # same convention as step 1
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 NEEDS_HOLD = {"shoulder_lift", "elbow_flex"}  # moving these with limp neighbours is unsafe
-PORT = "/dev/so101_follower"
-CAL_PATH = Path.home() / ".cache/huggingface/lerobot/calibration/robots/so_follower/junior.json"
 
 # Hard caps: the CLI cannot go above these.
 MAX_DELTA_DEG = 30.0
@@ -88,13 +87,12 @@ def main():
     if args.joint in NEEDS_HOLD and not args.hold_others:
         raise SystemExit(f"{args.joint} needs --hold-others (limp neighbours would flop).")
 
-    with open(CAL_PATH) as f:
-        cal = draccus.load(dict[str, MotorCalibration], f)
+    cal = load_calibration("follower")
     motors = {
         j: Motor(i + 1, "sts3215", MotorNormMode.RANGE_0_100 if j == "gripper" else MotorNormMode.DEGREES)
         for i, j in enumerate(JOINTS)
     }
-    bus = SerialMotorsBus(port=PORT, motors=motors, calibration=cal)
+    bus = SerialMotorsBus(port=find_port("follower"), motors=motors, calibration=cal)
 
     J = args.joint
     torqued = list(JOINTS) if args.hold_others else [J]

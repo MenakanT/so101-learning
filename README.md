@@ -29,7 +29,24 @@ just have it work, so the early steps use plain Python + numpy instead of black-
 conda activate lerobot
 ```
 
-**Stable port names.** `ttyACM0/1` depend on plug order, so a udev rule matches each board's
+**On a new computer (Linux, macOS or Windows).** LeRobot 0.7.1 from PyPI has the same motor API:
+
+```bash
+conda create -n lerobot python=3.12 -y
+conda activate lerobot
+pip install "lerobot[feetech]==0.7.1" matplotlib
+```
+
+The scripts find each arm by its board's USB serial number, so no port setup is needed
+(`SO101_FOLLOWER_PORT` / `SO101_LEADER_PORT` override it). The calibration files live on the
+computer, but the motors keep the same numbers in EEPROM, so read them back instead of
+recalibrating (a new calibration would make `urdf/joint_map.json` wrong):
+
+```bash
+python scripts/recover_calibration.py --arm follower
+```
+
+**Stable port names (Linux, needed for `teleop.sh`).** `ttyACM0/1` depend on plug order, so a udev rule matches each board's
 USB serial number and creates fixed names: `/dev/so101_follower` and `/dev/so101_leader`.
 
 ```bash
@@ -49,6 +66,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 
 | Path | What it is |
 |---|---|
+| `so101_common.py` | Shared helpers: finds the arm's port, loads its calibration, reads the keyboard on any OS |
 | `step1_read_joints.py` | Step 1: reads raw encoder ticks with torque off, converts them to joint angles by hand, logs to CSV |
 | `step2_move_joint.py` | Step 2: moves one follower joint out and back with a torque limit, speed-capped ramp, joint-limit clipping and stall/saturation aborts; `--hold-others` holds the rest of the arm still. Step 3 added `--feedforward` (lag cancelling) and `--profile minjerk` |
 | `step3_plot.py` | Step 3: plots commanded vs measured angle, tracking error and load for any log, with lag, sag, overshoot and peak-error stats |
@@ -61,6 +79,8 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint |
 | `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
+| `scripts/recover_calibration.py` | Rebuilds a calibration file from the motors (read-only) and checks it against the step 1 logs |
+| `calibration/` | Backup of both arms' calibration files, written by the script above |
 | `scripts/fix_leader_wrist_ids.py` | One-off fix that swapped the leader's wrist motor IDs (see below) |
 | `setup/99-so101.rules` | udev rule for the fixed port names |
 | `setup/alfred_before_id_swap.json` | Leader calibration from before the wrist fix, kept for reference |

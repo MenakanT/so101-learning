@@ -15,17 +15,16 @@ Writes urdf/joint_map.json and logs/step4c_<time>.csv (every capture).
 
 Usage (conda activate lerobot first):  python step4c_joint_map.py
 """
-import csv, json, select, sys, time
+import csv, json, sys, time
 from datetime import datetime
 from pathlib import Path
 
-import draccus
 import numpy as np
-from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
+from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
+
+from so101_common import find_port, load_calibration, stdin_line
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
-PORT = "/dev/so101_follower"
-CAL_PATH = Path.home() / ".cache/huggingface/lerobot/calibration/robots/so_follower/junior.json"
 DEG_PER_TICK = 360.0 / 4095
 HERE = Path(__file__).parent
 SHORT = dict(shoulder_pan="pan", shoulder_lift="lift", elbow_flex="elb", wrist_flex="wfl",
@@ -61,8 +60,7 @@ def live_until_enter(bus, cal, focus=None):
         line = " ".join((f"[{SHORT[j]}{q[j]:6.1f}]" if j == focus else f"{SHORT[j]}{q[j]:6.1f}") for j in JOINTS)
         sys.stdout.write("\r" + line + "   ")
         sys.stdout.flush()
-        if select.select([sys.stdin], [], [], 0.1)[0]:
-            sys.stdin.readline()
+        if stdin_line(0.1) is not None:
             break
     samples = []
     t_end = time.perf_counter() + 0.5
@@ -77,10 +75,9 @@ def live_until_enter(bus, cal, focus=None):
 
 
 def main():
-    with open(CAL_PATH) as f:
-        cal = draccus.load(dict[str, MotorCalibration], f)
+    cal = load_calibration("follower")
     motors = {j: Motor(i + 1, "sts3215", MotorNormMode.DEGREES) for i, j in enumerate(JOINTS)}
-    bus = SerialMotorsBus(port=PORT, motors=motors, calibration=cal)
+    bus = SerialMotorsBus(port=find_port("follower"), motors=motors, calibration=cal)
 
     log_path = HERE / "logs" / f"step4c_{datetime.now():%Y%m%d_%H%M%S}.csv"
     log_path.parent.mkdir(exist_ok=True)

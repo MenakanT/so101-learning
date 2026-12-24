@@ -22,21 +22,19 @@ Usage (conda activate lerobot first):
   python step5_fk_check.py --torque 40  # more holding torque if a pose sags a lot (max 50)
 Logs: logs/step5_<time>.csv
 """
-import argparse, csv, json, select, sys, time
+import argparse, csv, json, sys, time
 from datetime import datetime
 from pathlib import Path
 
-import draccus
 import numpy as np
-from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
+from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
 
+from so101_common import find_port, load_calibration, stdin_line
 from step4a_read_urdf import load_urdf
 from step4b_frames import forward_frames
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 HOLD = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]  # gripper stays limp
-PORT = "/dev/so101_follower"
-CAL_PATH = Path.home() / ".cache/huggingface/lerobot/calibration/robots/so_follower/junior.json"
 HERE = Path(__file__).parent
 DEG_PER_TICK = 360.0 / 4095
 MAX_TORQUE_PCT = 50
@@ -125,12 +123,6 @@ def read_deg(bus, cal, n=1):
     return {j: float(np.mean([a[j] for a in acc])) for j in JOINTS}
 
 
-def stdin_line(timeout):
-    if select.select([sys.stdin], [], [], timeout)[0]:
-        return sys.stdin.readline()
-    return None
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--torque", type=float, default=30, help="holding Torque_Limit in %% (max 50)")
@@ -152,10 +144,9 @@ def main():
     print(f"Planar model: upper arm a = {np.round(a, 1)} mm, forearm b = {np.round(b, 1)} mm (forward, up)")
     print(f"Check matrix FK == closed-form planar FK: max diff {worst:.1e} mm\n")
 
-    with open(CAL_PATH) as f:
-        cal = draccus.load(dict[str, MotorCalibration], f)
+    cal = load_calibration("follower")
     motors = {j: Motor(i + 1, "sts3215", MotorNormMode.DEGREES) for i, j in enumerate(JOINTS)}
-    bus = SerialMotorsBus(port=PORT, motors=motors, calibration=cal)
+    bus = SerialMotorsBus(port=find_port("follower"), motors=motors, calibration=cal)
     log_path = HERE / "logs" / f"step5_{datetime.now():%Y%m%d_%H%M%S}.csv"
     log_path.parent.mkdir(exist_ok=True)
 

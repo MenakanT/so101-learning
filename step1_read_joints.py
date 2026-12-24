@@ -22,9 +22,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import draccus
 import numpy as np
 from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
+
+from so101_common import ARMS, find_port, load_calibration
 
 # ---------------------------------------------------------------- constants
 # The STS3215 has a 12-bit magnetic encoder: 2^12 = 4096 ticks per revolution.
@@ -32,12 +33,6 @@ TICKS_PER_REV = 4096
 DEG_PER_TICK = 360.0 / (TICKS_PER_REV - 1)  # LeRobot uses 4095 as "full scale"; ~0.088 deg/tick
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
-
-CAL_DIR = Path.home() / ".cache/huggingface/lerobot/calibration"
-ARMS = {
-    "follower": {"port": "/dev/so101_follower", "cal": CAL_DIR / "robots/so_follower/junior.json"},
-    "leader": {"port": "/dev/so101_leader", "cal": CAL_DIR / "teleoperators/so_leader/alfred.json"},
-}
 
 
 def ticks_to_joint_values(raw: dict[str, int], cal: dict[str, MotorCalibration]) -> dict[str, float]:
@@ -70,9 +65,8 @@ def main():
     ap.add_argument("--hz", type=float, default=20.0, help="loop rate")
     args = ap.parse_args()
 
-    port = args.port or ARMS[args.arm]["port"]
-    with open(ARMS[args.arm]["cal"]) as f:
-        cal = draccus.load(dict[str, MotorCalibration], f)
+    port = args.port or find_port(args.arm)
+    cal = load_calibration(args.arm)
 
     # Motor IDs 1..6 are the IDs you set with lerobot-setup-motors.
     motors = {

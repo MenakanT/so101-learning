@@ -10,13 +10,13 @@
     },
     "shoulder_lift": {
       "sign": 1,
-      "offset_deg": -5.23,
-      "note": ""
+      "offset_deg": 7.68,
+      "note": "step 5 ruler fit 2026-12-26 (step 4c by hand: -5.23)"
     },
     "elbow_flex": {
       "sign": 1,
-      "offset_deg": 13.79,
-      "note": ""
+      "offset_deg": 3.27,
+      "note": "step 5 ruler fit 2026-12-26 (step 4c by hand: +13.79)"
     },
     "wrist_flex": {
       "sign": 1,

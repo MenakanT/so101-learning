@@ -1,0 +1,2 @@
+pose,shoulder_pan_ours_deg,shoulder_lift_ours_deg,elbow_flex_ours_deg,wrist_flex_ours_deg,wrist_roll_ours_deg,gripper_ours_deg,h_meas_mm,d_meas_mm,h_fk_map_mm,d_fk_map_mm,h_fk_mid_mm,d_fk_mid_mm,shoulder_pan_load_pct,shoulder_lift_load_pct,elbow_flex_load_pct,wrist_flex_load_pct,wrist_roll_load_pct
+1,-0.967,-84.088,89.451,48.264,2.857,-61.890,130.0,90.0,178.5,59.8,148.6,56.1,-2.4,0.0,4.4,0.0,0.0

@@ -1,7 +1,7 @@
 % =====================================================================
-%  Inverse kinematics on the SO-101 -- paper skeleton
+%  Inverse kinematics on the SO-101 -- working draft (steps 1-5 written)
 %
-%  Plain article layout. The PDF shows only the structure; your writing
+%  Plain article layout. Sections with no data yet are empty; their writing
 %  prompts live in the source as comments starting with "% PROMPT".
 %  Delete each prompt once you've written that part. [Step N] points to
 %  the CLAUDE.md roadmap step that produces the data for that section.
@@ -9,7 +9,7 @@
 %  Figures are commented out until the result file exists; uncomment
 %  the block when ../results/stepNN/... has been generated.
 %
-%  Build:  latexmk -pdf main.tex
+%  Build:  latexmk -pdf main.tex   (or: tectonic main.tex)
 % =====================================================================
 \documentclass[11pt]{article}
 
@@ -27,8 +27,8 @@
 
 \newcommand{\R}{\mathbb{R}}
 
-\title{Title}
-\author{Author Name \\ \small Mechatronics Engineering, McMaster University}
+\title{Inverse Kinematics on the SO-101:\\ Where Does the Error Come From on a Low-Cost Arm?}
+\author{Menakan T. \\ \small Mechatronics Engineering, McMaster University}
 \date{\today}
 
 \begin{document}
@@ -46,15 +46,21 @@
 % =====================================================================
 \section{Introduction}
 \label{sec:intro}
-% PROMPT:
+% PROMPT (still to write, in your own words):
 %   - Why do low-cost arms (like the SO-101 \cite{cadene2024lerobot}) matter? Who uses them?
 %   - Why is IK still relevant when people train end-to-end policies
 %     (e.g. ACT \cite{zhao2023act})?
-%   - What is your research question? One sentence. (Suggestion from
-%     planning: "How accurate is DLS IK on a low-cost 5-DOF arm, and
-%     where does the error come from?" -- rephrase it as your own.)
-%   - List your contributions as 3-4 bullet points. Only claim what you
-%     actually measured.
+%   - Extend the contributions list as steps 6-8 are done.
+The question behind this work is how accurately a low-cost 5-DOF arm can be placed using inverse
+kinematics, and which parts of the system cause the remaining error. This draft covers the arm up to
+and including its forward kinematics. So far it contributes:
+\begin{itemize}
+  \item measurements of static error for the five arm joints, and a one-parameter model of how the
+        \texttt{wrist\_roll} servo lags behind a moving command;
+  \item a forward-kinematics model built directly from the URDF with plain matrix operations;
+  \item a ruler-based calibration of the shoulder and elbow zero offsets, which reduced the mean wrist
+        position error on three new poses from \SI{29.7}{\milli\metre} to \SI{5.7}{\milli\metre}.
+\end{itemize}
 
 % =====================================================================
 \section{Related Work}
@@ -72,9 +78,18 @@
 \label{sec:setup}
 
 \subsection{The SO-101 Arm}
-% PROMPT [Step 1]: Describe the arm: DOF, motors (STS3215), gear ratios,
-%   supply voltage you used and why, encoder resolution. Note the arm has
-%   5 DOF + gripper -- you'll need this later.
+The SO-101 has five revolute joints (\texttt{shoulder\_pan}, \texttt{shoulder\_lift},
+\texttt{elbow\_flex}, \texttt{wrist\_flex} and \texttt{wrist\_roll}) and a gripper. Each is driven by a
+Feetech STS3215 serial-bus servo. Two arms are used: a \emph{follower}, which does the work, and a
+\emph{leader}, which is moved by hand with its torque off and which the follower copies during
+teleoperation. The follower is geared 1/345 on every joint for torque. The leader uses lower ratios
+(between 1/147 and 1/345) so that it is easy to move by hand. All experiments in this paper use the
+follower.
+
+The follower ran from a \SI{5}{\volt} supply for the joint-level tests in \cref{sec:joint} and from
+\SI{7.4}{\volt} for the validation of the forward kinematics in \cref{sec:fk_validation}. A lower
+voltage reduces the torque the servos can produce, so the errors under load in \cref{sec:joint} apply
+to \SI{5}{\volt} only.
 
 \begin{table}[H]
   \centering
@@ -84,63 +99,168 @@
     \toprule
     Parameter & Value \\
     \midrule
-    Degrees of freedom           & -- \\
-    Actuator                     & -- \\
-    Gear ratio (follower)        & -- \\
-    Encoder resolution           & -- ticks/rev (-- \si{\degree}/tick) \\
-    Supply voltage               & -- \si{\volt} \\
-    Control loop rate (achieved) & -- \si{\hertz} \\
+    Degrees of freedom           & 5 + gripper \\
+    Actuator                     & Feetech STS3215 \\
+    Gear ratio (follower)        & 1/345 \\
+    Encoder resolution           & 4096 ticks/rev (\num{0.088}\si{\degree}/tick) \\
+    Supply voltage               & 5 (joint tests), 7.4 (FK validation) \si{\volt} \\
+    Control loop rate (achieved) & 50 (joint tests), 59 (teleoperation) \si{\hertz} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \subsection{Software and Data Logging}
-% PROMPT [Step 1]: How do you talk to the motors? How do you convert ticks
-%   to angles (write the equation yourself)? Commanded vs. achieved loop
-%   rate and jitter from your Step 1 log. What safety measures (torque
-%   limit, speed cap, Ctrl+C) did you use?
+The six servos of an arm share one serial bus, reached through a USB adapter and the motor interface of
+LeRobot \cite{cadene2024lerobot}. Everything above that level (unit conversion, motion profiles, safety
+checks and kinematics) was written for this project in Python with NumPy, except teleoperation, which
+uses LeRobot's own program.
+
+Each servo reports its position in encoder ticks. Calibration stores the ends of travel
+$n_{\min}$ and $n_{\max}$ of each joint, and the joint angle is measured from the middle of that range:
+\begin{equation}
+  q = \left(n - \frac{n_{\min} + n_{\max}}{2}\right)\frac{\ang{360}}{4095}.
+  \label{eq:ticks}
+\end{equation}
+Zero is therefore the middle of a joint's travel, which is not in general the zero of the kinematic
+model. \Cref{sec:frames} deals with the difference.
+
+Joint states were first logged with torque off at a commanded \SI{20}{\hertz}. Over the logs longer
+than \SI{10}{\second}, the achieved rate was \SI{20.0}{\hertz}, the standard deviation of the sample
+period was at most \SI{0.22}{\milli\second}, and no period exceeded \SI{51}{\milli\second}. The motion
+tests commanded \SI{50}{\hertz} and achieved \SIrange{50.1}{50.3}{\hertz}. Teleoperation commanded
+\SI{60}{\hertz} and averaged \SI{59.3}{\hertz} over a run of \SI{13.7}{\minute}.
+
+Every motion in the joint tests was protected in several ways: a reduced torque limit, a speed cap of at most
+\SI{30}{\degree\per\second}, targets kept \ang{5} inside the calibrated range, and a goal set to the
+present position before torque was enabled, so that the arm could not jump. The program stopped if a
+joint stalled, saturated, overheated or lost voltage, and torque was switched off on any exit,
+including Ctrl+C.
 
 % =====================================================================
 \section{Joint-Level Characterisation}
 \label{sec:joint}
-% PROMPT: This section establishes the error floor BEFORE any kinematics.
-%   Every later error number should be compared against what you find here.
+This section measures how closely a single joint follows its command, before any kinematics is involved.
 
 \subsection{Resolution}
-% PROMPT [Step 1]: Derive: if one joint changes by one encoder tick, how
-%   far does the end effector move at full reach? (dx ~ L * dtheta.)
-%   Which joint matters most and why?
-
-\subsection{Repeatability and Backlash}
-% PROMPT [Step 2]: Method: same target commanded N times; approach from
-%   both directions. Result: spread per joint, backlash per joint. Which
-%   joint is worst? Why might it be (gear ratio, gravity load, voltage)?
-
-\subsection{Tracking Error}
-% PROMPT [Step 3]: Plot q_target vs. q_actual for a step and a slow ramp.
-%   Report steady-state error, rise time, overshoot. Does error depend on
-%   pose (gravity)? On supply voltage?
-
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step03/tracking_error.png}
-%   \caption{Caption: which joint, what input, what the lines mean.}
-%   \label{fig:tracking}
-% \end{figure}
+\label{sec:resolution}
+For a small rotation $\Delta\theta$ of one joint, a point at perpendicular distance $r$ from the joint
+axis moves by
+\begin{equation}
+  \Delta x \approx r\,\Delta\theta .
+  \label{eq:lever}
+\end{equation}
+One encoder tick is $\ang{360}/4095 = \ang{0.088} = \SI{1.53e-3}{\radian}$. Sampling \num{12000} random
+poses of the model within its joint limits gave the largest $r$ between each joint axis and the gripper
+frame, listed in \cref{tab:resolution}. \texttt{shoulder\_pan} matters most because the whole arm can
+extend away from its axis. Even there, one tick moves the gripper by less than \SI{0.7}{\milli\metre},
+so encoder resolution does not limit accuracy at the level measured in this paper.
 
 \begin{table}[H]
   \centering
-  \caption{Joint-level error summary.}
+  \caption{Largest gripper motion caused by one encoder tick and by one degree at each joint.}
+  \label{tab:resolution}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Joint & Largest $r$ (\si{\milli\metre}) & Per tick (\si{\milli\metre}) & Per degree (\si{\milli\metre}) \\
+    \midrule
+    shoulder\_pan  & 440 & 0.68 & 7.7 \\
+    shoulder\_lift & 410 & 0.63 & 7.2 \\
+    elbow\_flex    & 294 & 0.45 & 5.1 \\
+    wrist\_flex    & 159 & 0.24 & 2.8 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Repeatability and Backlash}
+% PROMPT [Step 2, NOT MEASURED YET]: Method: same target commanded N times; approach from
+%   both directions. Result: spread per joint, backlash per joint. Which
+%   joint is worst? Why might it be (gear ratio, gravity load, voltage)?
+Repeatability and backlash have not been measured yet. The existing logs move each joint out and back
+between two different targets, so they never approach one target repeatedly or from both sides. The
+corresponding columns of \cref{tab:joint_error} are left open.
+
+\subsection{Tracking Error}
+\label{sec:tracking}
+Each joint was moved out by \ang{5} to \ang{20} and back at constant speed, with a hold of about
+\SI{1}{\second} at each end. The tracking error is $e = q_{\mathrm{cmd}} - q_{\mathrm{meas}}$.
+\Cref{fig:tracking} shows a typical run: the joint trails the ramp by a constant angle, then settles
+close to the target.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{../results/step03/step2_wrist_roll_solo_20261214_182814.png}
+  \caption{\texttt{wrist\_roll} moving \ang{20} out and back at \SI{30}{\degree\per\second}. Top:
+  commanded and measured angle. Middle: tracking error, with dashed lines at the mean ramp lag. Bottom:
+  servo load. Blue and orange shading mark the outward and return moves.}
+  \label{fig:tracking}
+\end{figure}
+
+\paragraph{Static error.} \Cref{tab:joint_error} gives the size of the error at the end of each hold.
+The two joints whose load does not depend on gravity in these tests, \texttt{shoulder\_pan} and
+\texttt{wrist\_roll}, settled within about \ang{0.4}. The joints that carry weight did worse, and their
+error depended on direction. \texttt{elbow\_flex} stopped \ang{4.3} short in the direction that needed
+more torque, but only \ang{0.2} from its target on the way back. This is consistent with a position
+controller without integral action, which needs an error to produce the torque that holds a load. In one
+\texttt{wrist\_flex} run the servo reached its torque limit of \SI{30}{\percent} and stopped \ang{7.1} short. That is a limit on available
+torque rather than ordinary tracking error, so the table lists it separately.
+
+\begin{table}[H]
+  \centering
+  \caption{Joint-level error summary. Steady-state error is the range of $|e|$ at the end of the holds,
+  over both directions of all constant-speed runs without feedforward (\SI{5}{\volt} supply).}
   \label{tab:joint_error}
   \begin{tabular}{@{}lccc@{}}
     \toprule
     Joint & Repeatability (\si{\degree}) & Backlash (\si{\degree}) & Steady-state error (\si{\degree}) \\
     \midrule
-    shoulder\_pan  & -- & -- & -- \\
-    shoulder\_lift & -- & -- & -- \\
-    elbow\_flex    & -- & -- & -- \\
-    wrist\_flex    & -- & -- & -- \\
-    wrist\_roll    & -- & -- & -- \\
+    shoulder\_pan  & -- & -- & 0.24--0.26 \\
+    shoulder\_lift & -- & -- & 0.17--0.88 \\
+    elbow\_flex    & -- & -- & 0.18--4.30 \\
+    wrist\_flex    & -- & -- & 0.00--1.39 (saturated run: 0.79--7.10) \\
+    wrist\_roll    & -- & -- & 0.18--0.41 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Ramp lag.} \texttt{wrist\_roll} was tested at four speeds from 5 to
+\SI{30}{\degree\per\second}. If the servo moves at a speed proportional to its error,
+$\dot q = K e$, then at a constant commanded speed $v$ the lag settles at
+\begin{equation}
+  e_{\mathrm{ramp}} = \frac{v}{K} = \tau v .
+  \label{eq:lag}
+\end{equation}
+A least-squares fit to seven runs (\cref{fig:speed_fit}) gave $K = \SI{8.9}{\per\second}$, or
+$\tau = \SI{112}{\milli\second}$, with an RMS misfit of \ang{0.03}. Allowing a non-zero intercept
+changed it by only \ang{0.01}, so constant friction adds no visible lag of its own.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.58\linewidth]{../results/step03/speed_fit_wrist_roll.png}
+  \caption{Ramp lag of \texttt{wrist\_roll} against commanded speed. Model A is \cref{eq:lag}; model B adds
+  an intercept. They are almost indistinguishable, so the lag is proportional to speed.}
+  \label{fig:speed_fit}
+\end{figure}
+
+\paragraph{Reducing the lag.} Because the lag is predictable, it can be cancelled by sending
+$q_{\mathrm{cmd}} + \tau \dot q_{\mathrm{cmd}}$ instead of $q_{\mathrm{cmd}}$. \Cref{tab:feedforward}
+shows the effect at \SI{30}{\degree\per\second}. Feedforward alone removed most of the lag but
+overshot, because the lead disappears abruptly when the ramp ends. Combining it with a minimum-jerk
+profile, which starts and stops smoothly, removed most of the overshoot as well. Each row comes from a
+single out-and-back run, except the first, where two runs agreed to within \ang{0.01}.
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of feedforward and motion profile on \texttt{wrist\_roll} at a peak speed of
+  \SI{30}{\degree\per\second}. Lag is the mean of the two directions; the other columns give the worse
+  direction.}
+  \label{tab:feedforward}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Command & Mean lag (\si{\degree}) & Peak error (\si{\degree}) & Overshoot (\si{\degree}) \\
+    \midrule
+    Constant-speed ramp           & 3.38 & 3.58 & 0.00 \\
+    Ramp with feedforward         & 0.17 & 2.44 & 1.58 \\
+    Minimum jerk with feedforward & 0.09 & 0.69 & 0.09 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -150,52 +270,137 @@
 \label{sec:kinematics}
 
 \subsection{Coordinate Frames}
-% PROMPT [Step 4]: Define your base frame and each joint frame from the
-%   URDF. Draw (by hand or TikZ) a kinematic diagram. Explain what a
-%   homogeneous transform T in SE(3) is in one or two sentences and write
-%   the general form.
+\label{sec:frames}
+The geometry comes from the SO-101 URDF published with the arm's open-source design files. Each joint
+has its own frame, with the $z$ axis along the axis of rotation. The base frame has $x$ pointing
+forward and $z$ pointing up. A homogeneous transform
+\begin{equation}
+  T = \begin{bmatrix} R & \bm{p} \\ \bm{0}^\top & 1 \end{bmatrix} \in SE(3)
+  \label{eq:transform}
+\end{equation}
+combines the rotation $R$ and position $\bm{p}$ of one frame relative to another, so a chain of frames
+becomes a product of matrices. \Cref{fig:frames} shows the result for one pose.
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step04/frames_diagram.png}
-%   \caption{Kinematic diagram with joint frames.}
-%   \label{fig:frames}
-% \end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.54\linewidth]{../results/step04/frames_0_30_-30_0_0.png}
+  \caption{Joint frames computed from the URDF with \texttt{shoulder\_lift} at \ang{30} and
+  \texttt{elbow\_flex} at \ang{-30}. Axes are $x$ red, $y$ green, $z$ blue.}
+  \label{fig:frames}
+\end{figure}
 
+% PROMPT: measure these three lengths on the real arm (ruler or calipers, axis to axis)
+%   and fill in the last two columns.
 \begin{table}[H]
   \centering
-  \caption{Link parameters: URDF vs.\ measured.}
+  \caption{Link parameters: URDF vs.\ measured. The links have not been measured individually yet.}
   \label{tab:links}
   \begin{tabular}{@{}lccc@{}}
     \toprule
     Link & URDF (\si{\milli\metre}) & Measured (\si{\milli\metre}) & Difference (\si{\milli\metre}) \\
     \midrule
-    -- & -- & -- & -- \\
-    -- & -- & -- & -- \\
-    -- & -- & -- & -- \\
+    Upper arm (shoulder\_lift to elbow\_flex) & 116.0 & -- & -- \\
+    Forearm (elbow\_flex to wrist\_flex)      & 135.0 & -- & -- \\
+    Hand (wrist\_flex to gripper frame)       & 160.5 & -- & -- \\
     \bottomrule
   \end{tabular}
 \end{table}
 
+The calibrated angles of \cref{eq:ticks} and the URDF angles have different zeros, and could also have
+opposite signs. They are related by
+\begin{equation}
+  q_{\mathrm{urdf}} = s\,(q - o), \qquad s \in \{-1, +1\},
+  \label{eq:jointmap}
+\end{equation}
+with one sign $s$ and one offset $o$ per joint. Moving each joint by hand in a known direction showed
+that $s = +1$ for all of them. The offsets were first estimated by placing the arm in the URDF zero pose
+by eye and reading the angles.
+
 \subsection{Forward Kinematics}
-% PROMPT [Step 5]: Write the FK chain yourself: T_0e(q) = ? Then the
-%   position p(q). How did you verify it (zero pose, known poses,
-%   comparison with LeRobot/URDF tools)?
+\label{sec:fk}
+The pose of the gripper in the base frame is the product along the chain
+\begin{equation}
+  T_{0e}(\bm{q}) = \left[\prod_{i=1}^{5} T_i^{\mathrm{origin}}
+  \begin{bmatrix} R_z(q_i) & \bm{0} \\ \bm{0}^\top & 1 \end{bmatrix}\right] T_{5e},
+  \label{eq:fk}
+\end{equation}
+where $T_i^{\mathrm{origin}}$ is the fixed transform from the URDF that places joint $i$ relative to
+the previous one, $R_z(q_i)$ is the rotation of the joint, and $T_{5e}$ is the fixed transform from the
+last joint to the gripper frame. The gripper position $\bm{p}(\bm{q})$ is the last column of $T_{0e}$.
+
+As a check on the implementation, the position of the \texttt{wrist\_flex} axis was also derived in
+closed form. With \texttt{shoulder\_pan} fixed, the shoulder and elbow form a planar two-link arm. The
+two calculations agreed to within \SI{1e-8}{\milli\metre} in five test poses. This confirms the matrix
+code, but not that the model matches the real arm.
 
 \subsection{FK Validation on Hardware}
-% PROMPT [Step 5, ideally Step 8 for ground truth]: Method: N poses, how
-%   you measured the real tip position (ruler? camera + ArUco
-%   \cite{garrido2014aruco}?), uncertainty of that measurement.
-%   Result: mean / max / RMS position error. Is the error systematic
-%   (always same direction => model/calibration) or random
-%   (=> backlash/noise)?
+\label{sec:fk_validation}
+\paragraph{Method.} The model was compared with ruler measurements of the \texttt{wrist\_flex} axis,
+marked by the screw at its centre. In each pose the arm was positioned by hand, pointing straight ahead,
+and then held by its motors at \SI{30}{\percent} of maximum torque. Two distances were measured: the
+height $h$ of the screw above the table, and its horizontal distance $d$ from the \texttt{shoulder\_pan}
+axis. The joint angles were averaged over 25 readings taken while the arm was held, so any sag is
+included in them. The ruler uncertainty is estimated at \SIrange{2}{3}{\milli\metre}.
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step05/fk_error.png}
-%   \caption{Predicted vs.\ measured tip positions.}
-%   \label{fig:fk_error}
-% \end{figure}
+The wrist position depends on only two uncertain offsets, $o_{\mathrm{lift}}$ and $o_{\mathrm{elbow}}$.
+Together with the unknown height $z_0$ of the URDF base frame relative to the table, they were found from
+$N = 6$ poses by minimising
+\begin{equation}
+  \sum_{i=1}^{N} \left[h_i - \hat h_i(o_{\mathrm{lift}}, o_{\mathrm{elbow}}) - z_0\right]^2
+  + \left[d_i - \hat d_i(o_{\mathrm{lift}}, o_{\mathrm{elbow}})\right]^2
+  \label{eq:fit}
+\end{equation}
+with the Gauss--Newton method, where $\hat h_i$ and $\hat d_i$ are the predictions of the model. Three
+more poses were then measured and predicted without refitting.
+
+\paragraph{Data corrections.} In four of the six fitted poses, \SI{30}{\milli\metre} had been added to
+$d$ by mistake. The value was meant for measurements taken from the \texttt{shoulder\_lift} screw, but
+the ruler had been placed at the pan axis. The error was found because the fit was poor (an RMS residual
+of \SI{12.2}{\milli\metre}, against \SI{2.5}{\milli\metre} after correction), and the four values were
+corrected once the reference point had been confirmed. The three later poses needed no correction. One
+earlier trial pose is excluded: its height disagrees with the fitted model by \SI{37}{\milli\metre}, and
+the cause is not known.
+
+\paragraph{Result.} \Cref{tab:offsets} compares the offsets and \cref{fig:fk_error} shows the errors.
+Setting the zero pose by eye had left errors of about \ang{13} at the shoulder and \ang{11} at the
+elbow. With the fitted offsets, the mean position error on the three new poses fell from
+\SI{29.7}{\milli\metre} to \SI{5.7}{\milli\metre}, with a maximum of \SI{9.6}{\milli\metre} in the most
+extended pose. Before the fit the errors had a clear common direction, with the model overestimating $d$ by
+\SI{19}{\milli\metre} on average, which points to a calibration error rather than noise. On the new
+poses the remaining errors still share a sign, averaging \SI{-4}{\milli\metre} in both $d$ and $h$. Some
+systematic error may therefore remain, but three poses are too few to be sure.
+
+\begin{table}[H]
+  \centering
+  \caption{Joint offsets set by eye and fitted to ruler measurements, with standard errors of the fit,
+  and the resulting wrist position error.}
+  \label{tab:offsets}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    & By eye & Fitted \\
+    \midrule
+    $o_{\mathrm{lift}}$ (\si{\degree})  & $-5.2$ & $+7.7 \pm 0.9$ \\
+    $o_{\mathrm{elbow}}$ (\si{\degree}) & $+13.8$ & $+3.3 \pm 0.8$ \\
+    $z_0$ (\si{\milli\metre})           & --     & $+7.1 \pm 2.2$ \\
+    \midrule
+    Mean / max error, six fitted poses (\si{\milli\metre}) & 24.0 / 27.0 & 3.0 / 5.9 \\
+    Mean / max error, three new poses (\si{\milli\metre})  & 29.7 / 31.6 & 5.7 / 9.6 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\linewidth]{../results/step05/fk_error.png}
+  \caption{Measured and predicted positions of the \texttt{wrist\_flex} axis. Left: all nine poses.
+  Right: the errors on a larger scale. Poses 7--9 were not used in the fit. For the offsets set by eye,
+  $z_0$ was chosen to suit all nine poses, which favours them slightly.}
+  \label{fig:fk_error}
+\end{figure}
+
+This validates the model only up to the wrist. The \texttt{wrist\_flex} and \texttt{wrist\_roll} offsets
+are still the values set by eye, so the error at the gripper is likely to be larger.
+% PROMPT [Step 8]: repeat with the gripper tip and a camera + ArUco \cite{garrido2014aruco}.
 
 % =====================================================================
 \section{Differential Kinematics}
@@ -274,10 +479,10 @@
     \toprule
     Source & Error (\si{\milli\metre}) & Measured in \\
     \midrule
-    Encoder resolution    & -- & \cref{sec:joint} \\
+    Encoder resolution    & $\leq 0.7$ & \cref{tab:resolution} \\
     Servo tracking        & -- & \cref{tab:joint_error} \\
     Backlash              & -- & \cref{tab:joint_error} \\
-    Kinematic model       & -- & \cref{sec:kinematics} \\
+    Kinematic model (at the wrist) & 5.7 (mean) & \cref{sec:fk_validation} \\
     IK residual           & -- & \cref{sec:ik} \\
     \midrule
     \textbf{Total (measured)} & -- & \cref{sec:experiments} \\

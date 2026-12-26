@@ -93,7 +93,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 - [x] 2. Command individual joints safely (torque limits, speed cap, Ctrl+C disables torque)
 - [x] 3. Log target vs actual joint angles, plot tracking error
 - [x] 4. Coordinate frames from the URDF
-- [ ] 5. Forward kinematics → end-effector XYZ
+- [x] 5. Forward kinematics → end-effector XYZ
 - [ ] 6. Jacobian
 - [ ] 7. Inverse kinematics (damped least squares)
 - [ ] 8. Camera calibration

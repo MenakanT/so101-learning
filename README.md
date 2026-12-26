@@ -79,6 +79,8 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | `step5_fk_check.py` | Step 5: holds the arm in a pose, compares forward kinematics with ruler measurements of the wrist and fits the shoulder/elbow offsets |
 | `step5_plot.py` | Step 5: plots measured vs predicted wrist positions, before and after the fit |
 | `results/step05/` | Step 5 plot |
+| `step6_jacobian.py` | Step 6: position Jacobian from geometry, checked against finite differences; finds the singular poses and maps manipulability |
+| `results/step06/` | Step 6 manipulability map |
 | `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint; shoulder and elbow offsets refined in step 5 |
 | `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
@@ -97,7 +99,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 - [x] 3. Log target vs actual joint angles, plot tracking error
 - [x] 4. Coordinate frames from the URDF
 - [x] 5. Forward kinematics → end-effector XYZ
-- [ ] 6. Jacobian
+- [x] 6. Jacobian
 - [ ] 7. Inverse kinematics (damped least squares)
 - [ ] 8. Camera calibration
 - [ ] 9. LeRobot recording + teleop demos (teleop working)

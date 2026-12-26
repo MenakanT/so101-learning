@@ -1,5 +1,5 @@
 % =====================================================================
-%  Inverse kinematics on the SO-101 -- working draft (steps 1-5 written)
+%  Inverse kinematics on the SO-101 -- working draft (steps 1-6 written)
 %
 %  Plain article layout. Sections with no data yet are empty; their writing
 %  prompts live in the source as comments starting with "% PROMPT".
@@ -53,13 +53,15 @@
 %   - Extend the contributions list as steps 6-8 are done.
 The question behind this work is how accurately a low-cost 5-DOF arm can be placed using inverse
 kinematics, and which parts of the system cause the remaining error. This draft covers the arm up to
-and including its forward kinematics. So far it contributes:
+and including its Jacobian. So far it contributes:
 \begin{itemize}
   \item measurements of static error for the five arm joints, and a one-parameter model of how the
         \texttt{wrist\_roll} servo lags behind a moving command;
   \item a forward-kinematics model built directly from the URDF with plain matrix operations;
   \item a ruler-based calibration of the shoulder and elbow zero offsets, which reduced the mean wrist
-        position error on three new poses from \SI{29.7}{\milli\metre} to \SI{5.7}{\milli\metre}.
+        position error on three new poses from \SI{29.7}{\milli\metre} to \SI{5.7}{\milli\metre};
+  \item a position Jacobian derived from the joint frames, and a map of the poses in which the gripper
+        loses the ability to move in some direction.
 \end{itemize}
 
 % =====================================================================
@@ -407,29 +409,109 @@ are still the values set by eye, so the error at the gripper is likely to be lar
 \label{sec:jacobian}
 
 \subsection{The Jacobian}
-% PROMPT [Step 6]: Define J(q) and what pdot = J qdot means physically.
-%   Derive the position Jacobian for your arm (what are its dimensions?).
-%   How did you check your analytic J against a finite-difference J?
-%   Report the max discrepancy.
+Forward kinematics gives the gripper position $\bm{p}(\bm{q})$. The Jacobian describes how that position
+changes when the joints move:
+\begin{equation}
+  \dot{\bm{p}} = J(\bm{q})\,\dot{\bm{q}}, \qquad
+  J(\bm{q}) = \frac{\partial \bm{p}}{\partial \bm{q}} \in \R^{3 \times 5}.
+  \label{eq:jacobian}
+\end{equation}
+Column $i$ is the velocity of the gripper when joint $i$ alone turns at \SI{1}{\radian\per\second}. Every
+joint is revolute, so each column follows from the geometry of a rotation:
+\begin{equation}
+  J_i = \bm{z}_i \times (\bm{p} - \bm{p}_i),
+  \label{eq:jacobian_column}
+\end{equation}
+where $\bm{z}_i$ is the unit vector along the axis of joint $i$ and $\bm{p}_i$ is a point on that axis.
+Both are read directly from the joint frames of \cref{sec:frames}. The gripper moves perpendicular to the
+axis, and faster the further it is from it. In the URDF zero pose, for example, \ang{1} of
+\texttt{shoulder\_pan} moves the gripper by \SI{6.2}{\milli\metre}, but \ang{1} of \texttt{wrist\_roll} moves
+it by only \SI{0.14}{\milli\metre}.
+
+The implementation was checked against central differences of the forward kinematics, with a step of
+\SI{1e-6}{\radian}. Over 200 random poses within the joint limits, the largest difference in any entry was
+\SI{8e-11}{\metre\per\radian}. The numerical version was also used to predict the gripper motion when every
+joint turns by \ang{0.1}, and agreed with the forward kinematics to within \SI{0.002}{\milli\metre}. These
+checks confirm the calculation. They use the same URDF, so they say nothing about how well it matches the
+real arm.
 
 \subsection{Task Definition for a 5-DOF Arm}
-% PROMPT [Step 6] -- important: A full 6-D pose has 6 constraints but you
-%   have 5 joints. Which task did you choose: position only (3-D)?
-%   Position + approach direction (5-D)? Justify it. If redundant, what
-%   happens to the extra DOF?
+\label{sec:task}
+A full gripper pose has six degrees of freedom, three of position and three of orientation. The arm has
+five joints, so it cannot reach an arbitrary pose. The missing freedom has a clear geometric cause. The
+axes of \texttt{shoulder\_lift}, \texttt{elbow\_flex} and \texttt{wrist\_flex} are parallel, so the arm
+moves in a vertical plane that only \texttt{shoulder\_pan} can turn. Once the gripper position is chosen,
+that plane is fixed, and the gripper cannot point sideways out of it.
+
+The task used here is position only. It can be controlled in every direction except near the singular poses below, and it
+matches what can be measured with a ruler. It uses three of the five degrees of freedom and leaves two
+spare. One is close to \texttt{wrist\_roll}, which turns the gripper about its own axis and barely moves it.
+The other is a combined motion of the shoulder, elbow and wrist that tilts the hand while the gripper
+position stays fixed. Position-only control leaves both uncontrolled, so the direction in which the gripper
+approaches an object is not specified. Grasping would need at least the tilt to be added to the task.
 
 \subsection{Singularities and Manipulability}
-% PROMPT [Step 6]: Define manipulability w(q) \cite{yoshikawa1985manip}
-%   and condition number. Where are the SO-101's singular configurations,
-%   and what's happening physically there? Describe your heat map: what
-%   slice of the workspace, what does it show?
+\label{sec:singularities}
+If the joint velocities fill a unit ball, the gripper velocities fill an ellipsoid whose half-lengths are
+the singular values $\sigma_1 \ge \sigma_2 \ge \sigma_3$ of $J$. Two numbers summarise it: the
+manipulability of Yoshikawa \cite{yoshikawa1985manip} and the condition number,
+\begin{equation}
+  w = \sqrt{\det\!\left(J J^\top\right)} = \sigma_1 \sigma_2 \sigma_3, \qquad
+  \kappa = \frac{\sigma_1}{\sigma_3}.
+  \label{eq:manip}
+\end{equation}
+At a singular pose the ellipsoid is flat: $\sigma_3 = 0$, $w = 0$, and there is a direction in which the
+gripper cannot move at all. Close to one, motion in that direction is possible but needs joint speeds of
+$1/\sigma_3$ times the gripper speed.
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step06/manipulability_map.png}
-%   \caption{Manipulability over a workspace slice.}
-%   \label{fig:manip}
-% \end{figure}
+The SO-101 has two kinds of singular or nearly singular pose, listed in \cref{tab:singular}:
+\begin{description}
+  \item[Arm straight.] The shoulder, elbow and wrist axes and the gripper lie on one line. Each of the three
+    joints then moves the gripper perpendicular to that line, and none can move it along the line. In the
+    URDF convention this happens at $q_{\mathrm{elbow}} = \ang{-73.8}$ and
+    $q_{\mathrm{wrist\_flex}} = \ang{-5.0}$, for any shoulder angle. This is the outer edge of the workspace.
+  \item[Gripper over the pan axis.] Turning the base then only spins the gripper on the spot, so nothing
+    moves it sideways except \texttt{wrist\_roll}, whose effect is very small because the gripper frame lies
+    only \SI{7.9}{\milli\metre} from its axis. The pose is therefore not exactly singular, but
+    $\sigma_3$ falls to \SI{0.0079}{\metre\per\radian}. Moving the gripper sideways at
+    \SI{10}{\milli\metre\per\second} would need a joint speed of about \SI{70}{\degree\per\second}, compared
+    with \SI{7}{\degree\per\second} for the weakest direction in the zero pose.
+\end{description}
+
+\begin{table}[H]
+  \centering
+  \caption{Singular values, manipulability and condition number in three poses. Angles are in the URDF
+  convention, in the order pan, lift, elbow, wrist flex, wrist roll. Singular values are in
+  \si{\metre\per\radian} and $w$ in \si{\metre\cubed\per\radian\cubed}.}
+  \label{tab:singular}
+  \begin{tabular}{@{}llcccl@{}}
+    \toprule
+    Pose & $\bm{q}$ (\si{\degree}) & $\sigma_1, \sigma_2, \sigma_3$ & $w$ & $\kappa$ & Weakest direction \\
+    \midrule
+    Zero pose     & $0, 0, 0, 0, 0$          & 0.470, 0.353, 0.083  & \num{1.4e-2} & 5.7 & forward/back \\
+    Arm straight  & $0, 30, -73.8, -5.0, 0$  & 0.530, 0.315, 0      & 0            & $\infty$ & along the arm \\
+    Over pan axis & $0, -76.3, 0, 0, 0$      & 0.470, 0.083, 0.0079 & \num{3.1e-4} & 60  & sideways \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\Cref{fig:manip} maps $w$ over the shoulder and elbow angles with the other joints at zero. Two pale diagonal
+bands follow the poses with the gripper over the pan axis. A third, horizontal band marks the elbow angles
+at which the arm is nearly straight. It does not reach zero, because with \texttt{wrist\_flex} at \ang{0} rather
+than \ang{-5.0} the hand is never quite in line with the other two links. The best region is in the
+middle, with the elbow bent and the gripper well in front of the base. Part of it lies beyond the dashed
+line, where the gripper would be below the base frame and, on a table, mostly out of reach.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\linewidth]{../results/step06/manipulability_map.png}
+  \caption{Manipulability over \texttt{shoulder\_lift} and \texttt{elbow\_flex}, with the other joints at
+  \ang{0}. Pale areas are close to singular. The marker is the zero pose.}
+  \label{fig:manip}
+\end{figure}
+
+These poses matter for the next section, because an inverse-kinematics method that simply inverts $J$ asks
+for very large joint speeds near them.
 
 % =====================================================================
 \section{Inverse Kinematics via Damped Least Squares}

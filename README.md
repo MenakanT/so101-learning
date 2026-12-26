@@ -76,7 +76,10 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | `step4a_read_urdf.py` | Step 4: parses the URDF with the standard-library XML parser and prints the joint chain |
 | `step4b_frames.py` | Step 4: builds every joint frame with numpy 4x4 transforms (rpy, Rodrigues) and plots the arm |
 | `step4c_joint_map.py` | Step 4: read-only, hand-guided test that finds the sign and offset between our joint angles and the URDF's |
-| `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint |
+| `step5_fk_check.py` | Step 5: holds the arm in a pose, compares forward kinematics with ruler measurements of the wrist and fits the shoulder/elbow offsets |
+| `step5_plot.py` | Step 5: plots measured vs predicted wrist positions, before and after the fit |
+| `results/step05/` | Step 5 plot |
+| `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint; shoulder and elbow offsets refined in step 5 |
 | `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
 | `scripts/recover_calibration.py` | Rebuilds a calibration file from the motors (read-only) and checks it against the step 1 logs |

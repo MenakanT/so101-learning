@@ -1,5 +1,5 @@
 % =====================================================================
-%  Inverse kinematics on the SO-101 -- working draft (steps 1-6 written)
+%  Inverse kinematics on the SO-101 -- working draft (steps 1-7 written)
 %
 %  Plain article layout. Sections with no data yet are empty; their writing
 %  prompts live in the source as comments starting with "% PROMPT".
@@ -50,10 +50,10 @@
 %   - Why do low-cost arms (like the SO-101 \cite{cadene2024lerobot}) matter? Who uses them?
 %   - Why is IK still relevant when people train end-to-end policies
 %     (e.g. ACT \cite{zhao2023act})?
-%   - Extend the contributions list as steps 6-8 are done.
+%   - Extend the contributions list as step 8 and the hardware tests are done.
 The question behind this work is how accurately a low-cost 5-DOF arm can be placed using inverse
 kinematics, and which parts of the system cause the remaining error. This draft covers the arm up to
-and including its Jacobian. So far it contributes:
+and including inverse kinematics in simulation. So far it contributes:
 \begin{itemize}
   \item measurements of static error for the five arm joints, and a one-parameter model of how the
         \texttt{wrist\_roll} servo lags behind a moving command;
@@ -61,7 +61,10 @@ and including its Jacobian. So far it contributes:
   \item a ruler-based calibration of the shoulder and elbow zero offsets, which reduced the mean wrist
         position error on three new poses from \SI{29.7}{\milli\metre} to \SI{5.7}{\milli\metre};
   \item a position Jacobian derived from the joint frames, and a map of the poses in which the gripper
-        loses the ability to move in some direction.
+        loses the ability to move in some direction;
+  \item a damped-least-squares inverse-kinematics solver that, in simulation, reached \SI{99}{\percent} of
+        200 random targets when allowed up to ten starting poses, and a comparison with the undamped method
+        near a singular pose.
 \end{itemize}
 
 % =====================================================================
@@ -518,30 +521,125 @@ for very large joint speeds near them.
 \label{sec:ik}
 
 \subsection{Method}
-% PROMPT [Step 7]: Derive DLS from the minimisation problem it solves
-%   (what cost function?). Write the update law, define every symbol,
-%   explain the role of lambda \cite{wampler1986dls,buss2004ik}. How do you
-%   handle joint limits, step size, and the stopping criterion? Give
-%   pseudocode as an algorithm or a numbered list.
+Inverse kinematics runs the model backwards: given a target position $\bm{p}^\star$, find joint angles
+$\bm{q}$ with $\bm{p}(\bm{q}) = \bm{p}^\star$. It is solved here by repeated small moves. At each pose the
+remaining error is $\bm{e} = \bm{p}^\star - \bm{p}(\bm{q})$, and \cref{eq:jacobian} says that a small joint
+move $\Delta\bm{q}$ shifts the gripper by about $J\Delta\bm{q}$. Asking for $J\Delta\bm{q} = \bm{e}$ exactly
+gives the pseudo-inverse method, which needs very large joint moves near a singular pose. Damped least
+squares (DLS) \cite{wampler1986dls,nakamura1986dls,buss2004ik} instead minimises
+\begin{equation}
+  \left\lVert J\Delta\bm{q} - \bm{e} \right\rVert^2 + \lambda^2 \left\lVert \Delta\bm{q} \right\rVert^2 ,
+  \label{eq:dls_cost}
+\end{equation}
+where the first term rewards reaching the target and the second penalises moving the joints. The damping
+$\lambda$ sets the balance and has the units of $J$, \si{\metre\per\radian}. Setting the gradient to zero
+gives $(J^\top J + \lambda^2 I)\,\Delta\bm{q} = J^\top\bm{e}$. Since
+$(J^\top J + \lambda^2 I)J^\top = J^\top(JJ^\top + \lambda^2 I)$, the solution can also be written as
+\begin{equation}
+  \Delta\bm{q} = J^\top \left(J J^\top + \lambda^2 I\right)^{-1} \bm{e},
+  \label{eq:dls}
+\end{equation}
+which only needs a $3 \times 3$ system to be solved. For $\lambda > 0$ this system always has a solution,
+even at a singular pose.
+
+The singular values of \cref{sec:singularities} show what the damping does. Along the direction
+belonging to $\sigma_i$, the pseudo-inverse multiplies the error by $1/\sigma_i$, which grows without limit as
+$\sigma_i \to 0$. DLS multiplies it by
+\begin{equation}
+  \frac{\sigma_i}{\sigma_i^2 + \lambda^2} \le \frac{1}{2\lambda} .
+  \label{eq:dls_gain}
+\end{equation}
+Where $\sigma_i \gg \lambda$ the two methods agree. Where $\sigma_i \ll \lambda$ the joints hardly move. The
+price is speed of convergence: by the same linear approximation, a fraction
+$\lambda^2/(\sigma_i^2 + \lambda^2)$ of the error is left after each move.
+
+The value used here is $\lambda = \SI{0.05}{\metre\per\radian}$, a little below the smallest singular value of
+the zero pose (\num{0.083}). The complete method is:
+\begin{enumerate}
+  \item Start from known joint angles $\bm{q}$.
+  \item Compute $\bm{e} = \bm{p}^\star - \bm{p}(\bm{q})$. Stop if $\lVert\bm{e}\rVert < \SI{0.1}{\milli\metre}$,
+    or give up after 100 moves.
+  \item Compute $J(\bm{q})$ from \cref{eq:jacobian_column} and $\Delta\bm{q}$ from \cref{eq:dls}.
+  \item If any joint would turn by more than \ang{10}, scale the whole of $\Delta\bm{q}$ down until none does.
+    This keeps the move small enough for the linear approximation to be useful, without changing its direction.
+  \item Set $\bm{q} \leftarrow \bm{q} + \Delta\bm{q}$, clip each joint to its limits, and return to step 2.
+\end{enumerate}
+The method ignores the table and collisions between the links, so a solution has to be checked for both
+before it is sent to the arm.
 
 \subsection{Simulation Results}
-% PROMPT [Step 7]: On random reachable targets (how many? how sampled?):
-%   success rate, iterations to converge, final error. Compare DLS vs.
-%   plain pseudo-inverse, especially near singularities.
+\label{sec:ik_results}
+Everything in this section is a simulation on the URDF model. The DLS move was checked against a general
+least-squares solver applied to \cref{eq:dls_cost}. Over 150 random cases the two agreed to within
+\SI{3e-14}{\radian}.
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step07/lambda_sweep.png}
-%   \caption{Final error and peak joint speed vs.\ $\lambda$.}
-%   \label{fig:lambda}
-% \end{figure}
+\paragraph{Random targets.}
+Targets were made by drawing random joint angles within the limits, computing the gripper position, and
+keeping the first 200 that were more than \SI{20}{\milli\metre} above the base frame origin. Every target is
+therefore reachable. \Cref{tab:ik_random} shows how many were reached from the zero pose.
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step07/pinv_vs_dls.png}
-%   \caption{Joint velocities approaching a singularity.}
-%   \label{fig:pinv_vs_dls}
-% \end{figure}
+\begin{table}[H]
+  \centering
+  \caption{Inverse kinematics on 200 random reachable targets, starting from the zero pose. A target counts as
+  reached when the final error is below \SI{0.1}{\milli\metre}. The number of moves is for the targets that
+  were reached.}
+  \label{tab:ik_random}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    $\lambda$ (\si{\metre\per\radian}) & Reached (\si{\percent}) & Moves (median) & Moves (95th percentile) \\
+    \midrule
+    0 (pseudo-inverse) & 78.0 & 11 & 19 \\
+    0.01               & 79.0 & 11 & 19 \\
+    0.05               & 79.5 & 13 & 40 \\
+    0.2                & 68.0 & 34 & 70 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Up to $\lambda = 0.05$ the damping makes little difference to the success rate. The misses have another
+cause: with $\lambda = 0.05$, 40 of the 41 missed targets ended with at least one joint at its limit, most often
+\texttt{shoulder\_pan} (36 of 41). Clipping stops the joint there, but \cref{eq:dls} does not know about the
+limit and keeps asking for the same motion. Starting again from a different pose usually avoids this. With up to
+ten starting poses per target, the zero pose and then nine random ones, 198 of the 200 targets
+(\SI{99}{\percent}) were reached, and the other two ended within \SI{5}{\milli\metre}. With $\lambda = 0.2$ the
+method is also slow, as the convergence estimate predicts: 25 of its 64 missed targets were reached when it was
+allowed 400 moves instead of 100.
+
+\paragraph{Near a singularity.}
+In the second test the target slides straight forward at \SI{50}{\milli\metre\per\second}, to
+\SI{5}{\milli\metre} beyond the reach of the arm and back again. This takes the arm through the straight pose of
+\cref{tab:singular}. The method makes one move every \SI{20}{\milli\second}, without the \ang{10} limit, so
+that the joint speeds each version asks for can be seen (\cref{fig:pinv_vs_dls}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.75\linewidth]{../results/step07/pinv_vs_dls.png}
+  \caption{Fastest joint speed (top) and gripper position error (bottom) while the target moves past full reach,
+  at about \SI{2.5}{\second}, and back. Both vertical axes are logarithmic.}
+  \label{fig:pinv_vs_dls}
+\end{figure}
+
+The pseudo-inverse asks for up to \SI{2439}{\degree\per\second} and its error reaches
+\SI{36.9}{\milli\metre}. DLS peaks at \SI{138}{\degree\per\second} and \SI{7.0}{\milli\metre}, of which about
+\SI{5}{\milli\metre} cannot be avoided at the far end because the target is out of reach. Away from the
+singularity the order is reversed. After \SI{1}{\second} the pseudo-inverse follows the target to within
+\SI{0.004}{\milli\metre}, while DLS is \SI{0.32}{\milli\metre} behind. Damping therefore costs some accuracy
+everywhere in return for much lower joint speeds near singular poses. That cost is small compared with the
+\SI{5.7}{\milli\metre} mean error of the kinematic model (\cref{sec:fk_validation}).
+
+\Cref{fig:lambda} repeats this test for 26 values of $\lambda$. The peak speed falls almost steadily as the damping
+grows. The error is large and irregular for very small $\lambda$, stays at roughly \SIrange{6}{10}{\milli\metre}
+between about \num{0.006} and \num{0.1}, and then rises because the arm lags behind the target. The chosen value
+of \num{0.05} is near the upper end of the flat region, where the joint speeds are lowest without much loss of
+accuracy.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.75\linewidth]{../results/step07/lambda_sweep.png}
+  \caption{Peak joint speed and largest gripper position error against $\lambda$ for the motion of
+  \cref{fig:pinv_vs_dls}. The dashed line marks the value used here.}
+  \label{fig:lambda}
+\end{figure}
 
 % =====================================================================
 \section{Hardware Experiments and Error Budget}
@@ -565,7 +663,7 @@ for very large joint speeds near them.
     Servo tracking        & -- & \cref{tab:joint_error} \\
     Backlash              & -- & \cref{tab:joint_error} \\
     Kinematic model (at the wrist) & 5.7 (mean) & \cref{sec:fk_validation} \\
-    IK residual           & -- & \cref{sec:ik} \\
+    IK residual (simulation, target reached) & $< 0.1$ & \cref{sec:ik_results} \\
     \midrule
     \textbf{Total (measured)} & -- & \cref{sec:experiments} \\
     \bottomrule

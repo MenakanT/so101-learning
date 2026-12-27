@@ -81,6 +81,8 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | `results/step05/` | Step 5 plot |
 | `step6_jacobian.py` | Step 6: position Jacobian from geometry, checked against finite differences; finds the singular poses and maps manipulability |
 | `results/step06/` | Step 6 manipulability map |
+| `step7_ik.py` | Step 7: damped-least-squares IK in simulation (`--target X Y Z` in mm); `--experiments` runs random targets and compares it with the pseudo-inverse near a singular pose |
+| `results/step07/` | Step 7 plots: damped vs undamped, and the effect of the damping value |
 | `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint; shoulder and elbow offsets refined in step 5 |
 | `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
@@ -100,7 +102,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 - [x] 4. Coordinate frames from the URDF
 - [x] 5. Forward kinematics → end-effector XYZ
 - [x] 6. Jacobian
-- [ ] 7. Inverse kinematics (damped least squares)
+- [x] 7. Inverse kinematics (damped least squares), in simulation
 - [ ] 8. Camera calibration
 - [ ] 9. LeRobot recording + teleop demos (teleop working)
 - [ ] 10. Dataset inspection
@@ -132,6 +134,13 @@ ticks before the swap and ID 4 by 2351 ticks after. Recalibrated, wrist_flex now
 measured from a point that was already behind, and the follower kept chasing a held-back target.
 Teleop runs without it; a looser cap can be passed for one run:
 `./scripts/teleop.sh --robot.max_relative_target=20`.
+
+### IK: joint limits caused the misses, not the damping
+From the zero pose, the solver reached 79.5% of 200 random reachable targets. 40 of the 41 misses had a
+joint stuck at its limit: clipping stops the joint, but the solver keeps asking for the same motion.
+Trying up to 10 starting poses raised it to 99%. Damping matters near singular poses instead: with the
+target sliding 5 mm past full reach, the peak joint speed was 138°/s with damping and 2439°/s without.
+The solver ignores the table and self-collisions, so check a solution before sending it to the arm.
 
 ### Other gotchas
 - A flaky USB cable caused `error -71` and random disconnects. Swapping the cable fixed it.

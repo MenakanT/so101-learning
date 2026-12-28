@@ -20,8 +20,8 @@
     },
     "wrist_flex": {
       "sign": 1,
-      "offset_deg": 4.57,
-      "note": ""
+      "offset_deg": 0.48,
+      "note": "step 7 ruler fit 2026-12-27, log step7b_20261227_214318 (step 4c by hand: +4.57)"
     },
     "wrist_roll": {
       "sign": 1,

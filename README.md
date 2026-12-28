@@ -82,8 +82,10 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 | `step6_jacobian.py` | Step 6: position Jacobian from geometry, checked against finite differences; finds the singular poses and maps manipulability |
 | `results/step06/` | Step 6 manipulability map |
 | `step7_ik.py` | Step 7: damped-least-squares IK in simulation (`--target X Y Z` in mm); `--experiments` runs random targets and compares it with the pseudo-inverse near a singular pose |
-| `results/step07/` | Step 7 plots: damped vs undamped, and the effect of the damping value |
-| `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint; shoulder and elbow offsets refined in step 5 |
+| `step7b_ik_arm.py` | Step 7: IK on the real follower with path, table, speed and torque checks; corrects itself from the encoders, then compares the tip with ruler measurements (`--plan` and `--dry-run` never move the arm) |
+| `step7c_compare_runs.py` | Step 7: compares the two real-arm runs, before and after the `wrist_flex` offset change |
+| `results/step07/` | Step 7 plots: damped vs undamped, the effect of the damping value, and the error on the real arm |
+| `urdf/joint_map.json` | Step 4 result: `q_urdf = sign * (q_ours - offset)` per joint; shoulder and elbow offsets refined in step 5, `wrist_flex` in step 7 |
 | `results/step04/` | Step 4 frame plots |
 | `scripts/teleop.sh` | One-command teleop; checks both arms are connected first |
 | `scripts/recover_calibration.py` | Rebuilds a calibration file from the motors (read-only) and checks it against the step 1 logs |
@@ -102,7 +104,7 @@ At *"Press ENTER to use provided calibration file"*, press ENTER (typing `c` rec
 - [x] 4. Coordinate frames from the URDF
 - [x] 5. Forward kinematics → end-effector XYZ
 - [x] 6. Jacobian
-- [x] 7. Inverse kinematics (damped least squares), in simulation
+- [x] 7. Inverse kinematics (damped least squares), in simulation and on the real arm
 - [ ] 8. Camera calibration
 - [ ] 9. LeRobot recording + teleop demos (teleop working)
 - [ ] 10. Dataset inspection
@@ -141,6 +143,25 @@ joint stuck at its limit: clipping stops the joint, but the solver keeps asking 
 Trying up to 10 starting poses raised it to 99%. Damping matters near singular poses instead: with the
 target sliding 5 mm past full reach, the peak joint speed was 138°/s with damping and 2439°/s without.
 The solver ignores the table and self-collisions, so check a solution before sending it to the arm.
+
+### IK on the real arm: 12 mm of servo error, then 11.5 mm of something else
+Averages over 7 visits to 5 targets:
+
+| | Error |
+|---|---|
+| On arrival, by the encoders | 12.4 mm |
+| After self-correction, by the encoders | 1.1 mm |
+| Final, by ruler | 11.5 mm |
+
+- **The elbow stops short when it has to lift** (about 3.5°, against 0.5° when lowering), because the
+  servos have no integral action. Slowly shifting the command until the encoders read the goal fixes it.
+- **The `wrist_flex` offset set by eye was about 4° off.** Fitting it to one run predicted 7 mm, but a
+  new run gave 11.5 mm. Testing a fit on new data matters: it helped (14.7 to 11.3 mm of model error on
+  the same readings), but much less than it promised.
+- **Still unexplained:** the tip is about 9 mm short going forward. A ruler can't tell a model error from
+  a measuring error, so this needs the camera in step 8.
+- The log `step7b_20261227_210716.csv` is from the first version of the script. Its distances for targets
+  C and D were measured straight ahead instead of along the arm, so only its encoder data is usable.
 
 ### Other gotchas
 - A flaky USB cable caused `error -71` and random disconnects. Swapping the cable fixed it.

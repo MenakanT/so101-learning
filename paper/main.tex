@@ -1,5 +1,5 @@
 % =====================================================================
-%  Inverse kinematics on the SO-101 -- working draft (steps 1-7 written)
+%  Inverse kinematics on the SO-101 -- working draft (steps 1-7 written, incl. hardware tests)
 %
 %  Plain article layout. Sections with no data yet are empty; their writing
 %  prompts live in the source as comments starting with "% PROMPT".
@@ -50,10 +50,10 @@
 %   - Why do low-cost arms (like the SO-101 \cite{cadene2024lerobot}) matter? Who uses them?
 %   - Why is IK still relevant when people train end-to-end policies
 %     (e.g. ACT \cite{zhao2023act})?
-%   - Extend the contributions list as step 8 and the hardware tests are done.
+%   - Extend the contributions list when step 8 is done.
 The question behind this work is how accurately a low-cost 5-DOF arm can be placed using inverse
 kinematics, and which parts of the system cause the remaining error. This draft covers the arm up to
-and including inverse kinematics in simulation. So far it contributes:
+and including inverse kinematics on the real arm. So far it contributes:
 \begin{itemize}
   \item measurements of static error for the five arm joints, and a one-parameter model of how the
         \texttt{wrist\_roll} servo lags behind a moving command;
@@ -64,7 +64,10 @@ and including inverse kinematics in simulation. So far it contributes:
         loses the ability to move in some direction;
   \item a damped-least-squares inverse-kinematics solver that, in simulation, reached \SI{99}{\percent} of
         200 random targets when allowed up to ten starting poses, and a comparison with the undamped method
-        near a singular pose.
+        near a singular pose;
+  \item a test of the solver on the real arm, in which a slow correction based on the encoders reduced the
+        servo error from \SI{12.4}{\milli\metre} to \SI{1.1}{\milli\metre}, while the total error measured with a
+        ruler remained at \SI{11.5}{\milli\metre}.
 \end{itemize}
 
 % =====================================================================
@@ -92,7 +95,8 @@ teleoperation. The follower is geared 1/345 on every joint for torque. The leade
 follower.
 
 The follower ran from a \SI{5}{\volt} supply for the joint-level tests in \cref{sec:joint} and from
-\SI{7.4}{\volt} for the validation of the forward kinematics in \cref{sec:fk_validation}. A lower
+\SI{7.4}{\volt} for the validation of the forward kinematics in \cref{sec:fk_validation} and the experiments in
+\cref{sec:experiments}. A lower
 voltage reduces the torque the servos can produce, so the errors under load in \cref{sec:joint} apply
 to \SI{5}{\volt} only.
 
@@ -108,7 +112,7 @@ to \SI{5}{\volt} only.
     Actuator                     & Feetech STS3215 \\
     Gear ratio (follower)        & 1/345 \\
     Encoder resolution           & 4096 ticks/rev (\num{0.088}\si{\degree}/tick) \\
-    Supply voltage               & 5 (joint tests), 7.4 (FK validation) \si{\volt} \\
+    Supply voltage               & 5 (joint tests), 7.4 (FK and IK tests) \si{\volt} \\
     Control loop rate (achieved) & 50 (joint tests), 59 (teleoperation) \si{\hertz} \\
     \bottomrule
   \end{tabular}
@@ -404,7 +408,8 @@ systematic error may therefore remain, but three poses are too few to be sure.
 \end{figure}
 
 This validates the model only up to the wrist. The \texttt{wrist\_flex} and \texttt{wrist\_roll} offsets
-are still the values set by eye, so the error at the gripper is likely to be larger.
+were still the values set by eye at this stage, so the error at the gripper is likely to be larger.
+\Cref{sec:hw_results} returns to the \texttt{wrist\_flex} offset.
 % PROMPT [Step 8]: repeat with the gripper tip and a camera + ArUco \cite{garrido2014aruco}.
 
 % =====================================================================
@@ -644,38 +649,136 @@ accuracy.
 % =====================================================================
 \section{Hardware Experiments and Error Budget}
 \label{sec:experiments}
-% PROMPT [Steps 7 + 8] -- the core result: Protocol: targets, how many
-%   trials, speed, payload, how ground truth was measured. Then decompose
-%   the total end-effector error into contributions you measured earlier:
-%   resolution (Sec. joint), servo tracking (Table joint_error), backlash,
-%   model error (Table links, Fig. fk_error), and IK residual (Sec. ik).
-%   Do they add up to the total? If not, what's missing?
+
+\subsection{Method}
+\label{sec:hw_method}
+The solver of \cref{sec:ik} was run on the follower with a \SI{7.4}{\volt} supply and no payload. Five targets
+were visited in seven moves. One of them, A, was visited three times, each time with the same joint angles, to
+show repeatability. Before each move, the straight path in joint space was checked for clearance to the table,
+the base and the upper arm. The arm then followed it with a minimum-jerk profile at a peak joint speed of
+\SI{15}{\degree\per\second}, with the torque limited to \SI{40}{\percent}.
+
+\paragraph{Self-correction.} \Cref{sec:tracking} showed that a joint can stop several degrees short under load.
+After each move, the command $\bm{q}_{\mathrm{cmd}}$ was therefore shifted slowly until the encoders read the
+solution $\bm{q}^\star$:
+\begin{equation}
+  \dot{\bm{q}}_{\mathrm{cmd}} = k_I\,(\bm{q}^\star - \bm{q}), \qquad k_I = \SI{1}{\per\second}.
+  \label{eq:correction}
+\end{equation}
+This adds the integral action that the servos lack. The shift is limited to \SI{5}{\degree\per\second} and to
+\ang{8} in total, and a joint is not pushed harder once its load reaches three quarters of the torque limit. The
+correction ends when every joint is within \ang{0.3} of its goal, or after \SI{15}{\second}.
+
+\paragraph{Measurement.} The end of the closed gripper fingers was measured with a ruler in three directions:
+height above the table, forward distance from the \texttt{shoulder\_pan} axis, and sideways distance from a line
+drawn straight ahead of the base. With $\bm{p}_{\mathrm{ruler}}$ the measured position and $\bm{q}$ the joint
+angles read at the same moment, the error splits into two parts:
+\begin{equation}
+  \underbrace{\bm{p}_{\mathrm{ruler}} - \bm{p}^\star}_{\text{total}} =
+  \underbrace{\bm{p}(\bm{q}) - \bm{p}^\star}_{\text{servo}} +
+  \underbrace{\bm{p}_{\mathrm{ruler}} - \bm{p}(\bm{q})}_{\text{model}} .
+  \label{eq:split}
+\end{equation}
+The servo part comes from the encoders alone. The model part contains every error in the kinematic model, but
+also any error in the ruler measurement, and the two cannot be told apart.
+
+\paragraph{Runs.} Two complete runs are reported, before and after a change to the \texttt{wrist\_flex} offset
+described below. A run made before them, without self-correction, is not used here because its horizontal
+distances were not all measured in the same way.
+
+\subsection{Results}
+\label{sec:hw_results}
+\begin{table}[H]
+  \centering
+  \caption{Gripper position error on hardware: mean / maximum distance over the seven visits of each run, in
+  \si{\milli\metre}. The servo errors come from the encoders and the total from the ruler.}
+  \label{tab:hw_error}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    & Before offset change & After offset change \\
+    \midrule
+    Servo error on arrival            & 12.1 / 31.0 & 12.4 / 23.9 \\
+    Servo error after self-correction & 1.2 / 1.9   & 1.1 / 2.0 \\
+    Model error                       & 13.2 / 17.9 & 11.3 / 14.0 \\
+    Total error                       & 12.6 / 17.2 & 11.5 / 14.3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Servo error.} On arrival the gripper was on average about \SI{12}{\milli\metre} from the target,
+almost entirely too low. The cause was mainly \texttt{elbow\_flex}, and it depended on direction. When the elbow
+had to lift the forearm it stopped \ang{3.5} short on average (4 moves, \ang{1.5} to \ang{4.6}), but when it was
+lowering it stopped within \ang{0.6} (8 moves). The first move of each run is left out because the elbow angle
+before it was not recorded. The joint tests of \cref{sec:tracking} showed the same pattern, with
+errors of \ang{4.3} and \ang{0.2}. Self-correction reduced the servo error to about \SI{1}{\milli\metre} in both
+runs (\cref{fig:hw_ik}, left).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{../results/step07/hardware_ik_error.png}
+  \caption{The run after the offset change. Left: distance from the target according to the encoders, on arrival
+  and after self-correction. A1 to A3 are the three visits to target A. Right: the final error seen from the
+  side, split as in \cref{eq:split}.}
+  \label{fig:hw_ik}
+\end{figure}
+
+\paragraph{Wrist offset.} With the servo error removed, the first run left a total error of
+\SI{12.6}{\milli\metre}. The gripper was on average \SI{8}{\milli\metre} lower and \SI{8}{\milli\metre} nearer
+than the model predicted. The \texttt{wrist\_flex} offset was still the value set by eye, and fitting it to this
+run changed it from \ang{4.6} to \ang{0.5}. This reduced the model error on the same data from
+\SI{13.2}{\milli\metre} to \SI{6.9}{\milli\metre}, and a second run was made to test it on new data.
+
+The improvement was smaller than the fit suggested: the total error only fell to \SI{11.5}{\milli\metre}. The
+solver also reached the targets with different joint angles in the second run, so the two totals are not directly
+comparable. A fairer test applies both offsets to the readings of the second run. The model error is then
+\SI{14.7}{\milli\metre} with the old offset and \SI{11.3}{\milli\metre} with the new one, and fitting the second
+run alone gives \ang{1.2}, much closer to the new value than to the old. The new offset was therefore kept, but it
+explains only part of the error.
+
+\paragraph{Remaining error.} In the second run the gripper was on average \SI{9}{\milli\metre} short in the
+forward direction and \SI{5}{\milli\metre} too high, and at the two targets to the side it was
+\SIrange{8}{10}{\milli\metre} too far out. The cause has not been identified. An error in the link lengths or the remaining
+offsets, a tip that differs from the gripper frame of the URDF, or an error in the position of the ruler's
+reference line could each contribute. The reference line was not checked independently.
+
+\paragraph{Repeatability.} Over the three visits to A, the ruler readings spread over at most
+\SI{4}{\milli\metre} in any direction in the second run. In the first run one forward reading differed from the
+other two by \SI{10}{\milli\metre}, although the encoders agreed to within \SI{0.2}{\milli\metre}. A misread ruler is
+likely, but the value was kept. Three visits, with a ruler uncertainty of \SIrange{2}{3}{\milli\metre}, are too few to
+separate the repeatability of the arm from that of the measurement.
+
+\subsection{Error Budget}
+\label{sec:budget}
+\Cref{tab:budget} collects the contributions. They are lengths of vectors that point in different
+directions, so they do not simply add up to the total.
 
 \begin{table}[H]
   \centering
-  \caption{End-effector error budget on hardware.}
+  \caption{Error budget for the gripper position, with values from the run after the offset change where they were
+  measured on hardware.}
   \label{tab:budget}
   \begin{tabular}{@{}lcc@{}}
     \toprule
     Source & Error (\si{\milli\metre}) & Measured in \\
     \midrule
-    Encoder resolution    & $\leq 0.7$ & \cref{tab:resolution} \\
-    Servo tracking        & -- & \cref{tab:joint_error} \\
-    Backlash              & -- & \cref{tab:joint_error} \\
-    Kinematic model (at the wrist) & 5.7 (mean) & \cref{sec:fk_validation} \\
     IK residual (simulation, target reached) & $< 0.1$ & \cref{sec:ik_results} \\
+    Encoder resolution                       & $\leq 0.7$ & \cref{tab:resolution} \\
+    Servo error, on arrival                  & 12.4 (mean) & \cref{tab:hw_error} \\
+    Servo error, after self-correction       & 1.1 (mean) & \cref{tab:hw_error} \\
+    Backlash                                 & not measured & -- \\
+    Kinematic model, at the wrist            & 5.7 (mean) & \cref{sec:fk_validation} \\
+    Kinematic model and ruler, at the gripper & 11.3 (mean) & \cref{tab:hw_error} \\
     \midrule
-    \textbf{Total (measured)} & -- & \cref{sec:experiments} \\
+    \textbf{Total, with self-correction}     & \textbf{11.5 (mean)} & \cref{tab:hw_error} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=0.8\linewidth]{../results/step07/hardware_ik_error.png}
-%   \caption{Commanded vs.\ achieved tip position on hardware.}
-%   \label{fig:hw_ik}
-% \end{figure}
+The solver itself contributes almost nothing. Without self-correction, the servo error and the model error are
+about the same size. With it, nearly all of the remaining error lies between the encoders and the ruler. A more
+accurate solver or finer encoders would therefore not help. The next improvement has to come from a better
+kinematic calibration, which first needs a more accurate way to measure the gripper position than a ruler.
+% PROMPT [Step 8]: repeat with a camera + ArUco markers, and measure backlash separately.
 
 % =====================================================================
 \section{Discussion}

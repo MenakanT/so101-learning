@@ -9,6 +9,5 @@ paper/*.fls
 paper/*.log
 paper/*.out
 
-# Local notes for Claude (not published)
-CLAUDE.md
+# Local notes (not published)
 HANDOFF.md

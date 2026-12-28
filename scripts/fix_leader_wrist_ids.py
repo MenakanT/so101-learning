@@ -93,7 +93,7 @@ def main():
         found = rb.scan(definition, list(range(1, 13)))
         print("IDs answering now:", sorted(found))
         if sorted(found) != [1, 2, 3, 4, 5, 6]:
-            sys.exit(f"Unexpected IDs after swap: {sorted(found)}. Tell Claude before doing anything else.")
+            sys.exit(f"Unexpected IDs after swap: {sorted(found)}. Find out why before doing anything else.")
         bus.disable_torque()
 
         # 5. Verify: tilting the wrist should now move ID 4.

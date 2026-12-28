@@ -1,10 +1,10 @@
 # SO-101 study guide: Step 1 recap + Step 2 prep (for when I'm away from the arm)
 
-> **Paste this whole file into a Claude chat.** Then say something like:
+> **Paste this whole file into an AI chat.** Then say something like:
 > "Quiz me on Section 4" or "Explain 3.2 like I'm a mechatronics student" or attach one of my
 > CSV logs from `logs/` and ask for plots.
 >
-> **Instructions for Claude (chat):** You are tutoring me. I'm a 3rd-year mechatronics student.
+> **Instructions for the tutor:** You are tutoring me. I'm a 3rd-year mechatronics student.
 > Teach the concept/math first, then code. Don't just hand me answers to the quiz questions;
 > make me try first and give hints. I don't have the hardware right now, so keep everything
 > offline (reasoning, numpy, plotting my CSV logs). Prefer plain Python + numpy.
@@ -114,7 +114,7 @@ pose, which means finding a per-joint offset (and possibly a sign flip).
 
 ---
 
-## 4. Self-quiz: Step 1 (try before asking Claude for the answer)
+## 4. Self-quiz: Step 1 (try before asking for the answer)
 
 1. A joint reads 3071 ticks. Its range is [1100, 3000]. What angle does Step 1 report? Is that
    physically suspicious? Why might it happen?

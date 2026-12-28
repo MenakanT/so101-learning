@@ -101,7 +101,7 @@ def main():
     if bad:
         print(f"\nDoes not match the old calibration: {', '.join(bad)}.")
         if not args.force:
-            sys.exit("Nothing saved. Don't recalibrate yet: send this table to Claude first.")
+            sys.exit("Nothing saved. Don't recalibrate yet: find out why the table differs first.")
     else:
         print("\nEvery midpoint matches the logs: this is the old calibration.")
 
